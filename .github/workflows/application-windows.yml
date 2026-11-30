@@ -39,11 +39,36 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      # Tesseract est conservé en cache d'une construction à l'autre : la construction ne dépend plus, à chaque fois,
+      # de la disponibilité du dépôt Chocolatey (erreurs 504 passagères).
+      - name: Tesseract OCR – cache
+        id: cache-tesseract
+        uses: actions/cache@v4
+        with:
+          path: tesseract
+          key: tesseract-fra-osd-v1
+
       - name: Tesseract OCR (langue française) intégré à l'application
+        if: steps.cache-tesseract.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          choco install tesseract -y --no-progress
           $src = "C:\Program Files\Tesseract-OCR"
+          # 1. Chocolatey, en plusieurs tentatives (le dépôt communautaire renvoie parfois des erreurs 5xx passagères)
+          for ($i = 1; $i -le 4 -and -not (Test-Path "$src\tesseract.exe"); $i++) {
+            choco install tesseract -y --no-progress
+            if (-not (Test-Path "$src\tesseract.exe")) { Write-Host "Tentative $i échouée"; Start-Sleep -Seconds (30 * $i) }
+          }
+          # 2. Secours : winget, puis l'installateur Windows de l'UB Mannheim (installation silencieuse)
+          if (-not (Test-Path "$src\tesseract.exe")) {
+            try { winget install --id UB-Mannheim.TesseractOCR -e --silent --accept-package-agreements --accept-source-agreements } catch { Write-Host $_ }
+          }
+          if (-not (Test-Path "$src\tesseract.exe")) {
+            try {
+              Invoke-WebRequest -Uri "https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe" -OutFile tesseract-setup.exe
+              Start-Process -FilePath .\tesseract-setup.exe -ArgumentList "/S" -Wait
+            } catch { Write-Host $_ }
+          }
+          if (-not (Test-Path "$src\tesseract.exe")) { throw "Tesseract n'a pas pu être installé (Chocolatey, winget et installateur indisponibles)." }
           New-Item -ItemType Directory -Force -Path tesseract | Out-Null
           Copy-Item "$src\*" tesseract -Recurse -Force
           Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata/raw/main/fra.traineddata" -OutFile "tesseract\tessdata\fra.traineddata"
@@ -51,7 +76,14 @@ jobs:
             Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata/raw/main/osd.traineddata" -OutFile "tesseract\tessdata\osd.traineddata"
           }
           Remove-Item tesseract\*.html, tesseract\doc -Recurse -Force -ErrorAction SilentlyContinue
-          & tesseract\tesseract.exe --list-langs --tessdata-dir tesseract\tessdata
+          $global:LASTEXITCODE = 0  # une tentative échouée (choco, winget) ne fait pas échouer l'étape si Tesseract est installé
+
+      - name: Tesseract OCR – vérification (français disponible)
+        shell: pwsh
+        run: |
+          $langues = & tesseract\tesseract.exe --list-langs --tessdata-dir tesseract\tessdata
+          $langues
+          if (-not ($langues -match "^fra$")) { throw "Langue française absente de Tesseract." }
 
       - name: Tests
         run: |
