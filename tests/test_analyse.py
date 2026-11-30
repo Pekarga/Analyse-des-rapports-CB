@@ -549,6 +549,13 @@ def test_historique_et_tableau_de_bord(res_conforme_ref, res_anomalies_ref, tmp_
     assert ligne["statut"] in ("OK", "À surveiller", "Sous-exécution", "Dépassement") and ligne["tutelle"]
     assert d["ministeres"][0]["credits"] == m["credits"] and "repartition" not in d
     assert "ministere" not in d["graphiques"] and {"epn", "nature"} <= set(d["graphiques"])  # plus de vue « par ministère »
+    # Classement des taux d'exécution (statut de chaque barre) et suivi des rapports de la période
+    g = d["graphiques"]["epn"][0]
+    assert g["taux"] == ligne["taux"] and g["statut"] == ligne["statut"] and g["cle"] == ligne["epn_cle"]
+    assert all({"taux", "statut", "couleur"} <= set(n) for n in d["graphiques"]["nature"])
+    s = d["suivi"]
+    assert s["attendus"] == s["recus"] == 1 and s["en_attente"] == [] and s["derniere_analyse"]
+    assert len(s["dans_delais"]) + len(s["hors_delai"]) + len(s["delai_inconnu"]) == 1
     # Ratios de gestion de la période (même source que les montants : la situation d'exécution)
     rr = {x["code"]: x for x in d["ratios"]["agreges"]}
     assert set(rr) == {"RRP", "RDP", "RDF", "RDI", "RDA"} and d["ratios"]["disponibles"] == 1
@@ -699,6 +706,7 @@ def test_tableau_de_bord_et_comparaison_par_epn(rapports, references, tmp_path, 
     d = tableau.tableau_de_bord(None, params, epn=cle)
     assert d["epn"]["cle"] == cle and d["periode"]["cle"] == "2099-T3" and len(d["lignes"]) == 1
     assert [g["libelle"] for g in d["graphiques"]["trimestre"]] == ["T1 2099", "T2 2099", "T3 2099"]
+    assert d["suivi"]["attendus"] == d["suivi"]["recus"] == 1
     assert d["categories"] and all(c["statut"] for c in d["categories"])
     assert tableau.tableau_de_bord(None, params, epn="epn inconnu")["epn"] is None  # EPN inconnu : ensemble des EPN
     c = tableau.comparaison_epn(cle, None, params)

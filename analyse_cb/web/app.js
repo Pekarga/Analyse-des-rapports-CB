@@ -93,7 +93,7 @@ const PAGES = [
 ];
 function construireNav() {
   document.getElementById("nav").innerHTML = PAGES.map(([id, lib, ic]) =>
-    `<a href="#/${id}" data-page="${id}">${icone(ic)}<span>${lib}</span>${id === "alertes" ? '<span class="badge" id="badge" hidden></span>' : ""}</a>`).join("");
+    `<a href="#/${id}" data-page="${id}" title="${lib}">${icone(ic)}<span>${lib}</span>${id === "alertes" ? '<span class="badge" id="badge" hidden></span>' : ""}</a>`).join("");
   document.getElementById("quitter").innerHTML = icone("quitter") + "<span>Quitter l'application</span>";
   document.getElementById("quitter").onclick = quitter;
 }
@@ -288,30 +288,6 @@ function svgBarresCourbe(points, u, L) {
   });
   return s + "</svg>";
 }
-const COULEURS = ["#1565d8", "#f59e0b", "#1f9d4c", "#9b59b6", "#a0aec0", "#e03b3b"];
-function svgGroupes(donnees, u, L) {
-  const H = 260, g = 46, d = 10, h = 22, b = 36, lw = L - g - d, lh = H - h - b;
-  const max = arrondiHaut(Math.max(...donnees.flatMap(x => [(x.prevu || 0) / u.diviseur, (x.realise || 0) / u.diviseur]), 0) * 1.15);
-  const y = v => h + lh - (v / max) * lh;
-  const bande = lw / Math.max(donnees.length, 1), lb = Math.min(40, bande * 0.32);
-  const car = Math.max(6, Math.floor(bande / 7.2));
-  let s = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" ${TXT} role="img" aria-label="Prévu et réalisé">`;
-  for (let i = 0; i <= 4; i++) {
-    const v = max * i / 4;
-    s += `<line x1="${g}" x2="${L - d}" y1="${y(v)}" y2="${y(v)}" stroke="#e8edf3"/><text x="${g - 7}" y="${y(v) + 4}" text-anchor="end" font-size="11.5" fill="#56657a">${nf0.format(v)}</text>`;
-  }
-  donnees.forEach((x, i) => {
-    const cx = g + bande * (i + 0.5);
-    [[x.prevu, "#1565d8", -1], [x.realise, "#f59e0b", 1]].forEach(([val, coul, cote]) => {
-      const v = (val || 0) / u.diviseur, bx = cx + (cote < 0 ? -lb - 2 : 2);
-      s += `<rect x="${bx}" y="${y(v)}" width="${lb}" height="${h + lh - y(v)}" fill="${coul}" rx="2"/>`;
-      s += `<text x="${bx + lb / 2}" y="${y(v) - 6}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f1e36">${nf1.format(v)}</text>`;
-    });
-    const lib = x.libelle.length > car ? x.libelle.slice(0, car - 1) + "…" : x.libelle;
-    s += `<text x="${cx}" y="${H - 12}" text-anchor="middle" font-size="12" fill="#0f1e36"><title>${esc(x.libelle)}</title>${esc(lib)}</text>`;
-  });
-  return s + `<line x1="${g}" x2="${L - d}" y1="${h + lh}" y2="${h + lh}" stroke="#9aa6b5"/></svg>`;
-}
 function svgCourbe(points, L) {
   const H = 220, g = 46, d = 20, h = 26, b = 30, lw = L - g - d, lh = H - h - b;
   const ts = points.map(p => p.taux).filter(t => t != null);
@@ -333,12 +309,104 @@ function svgCourbe(points, L) {
 }
 
 /* ------------------------------------------------------------------ 1. tableau de bord */
-function variationHtml(v, comp, points = false, inverse = false) {
+function variationHtml(v, comp, points = false, inverse = false, neutre = false) {
   if (v == null) return `<div class="delta">${comp ? "Sans comparaison" : "Première période analysée"}</div>`;
   const bon = inverse ? v < 0 : v >= 0;
   const fl = v >= 0 ? "↑" : "↓";
   const txt = points ? nf1.format(Math.abs(v)) + " pt" : nf1.format(Math.abs(v)) + " %";
-  return `<div class="delta"><span class="${bon ? "hausse" : "baisse"}">${fl} ${signe(v, txt)}</span> ${esc(comp)}</div>`;
+  // neutre : une hausse des crédits n'est ni bonne ni mauvaise (gris)
+  return `<div class="delta"><span class="${neutre ? "neutre" : bon ? "hausse" : "baisse"}">${fl} ${signe(v, txt)}</span> ${esc(comp)}</div>`;
+}
+/* Taux d'exécution au regard du taux attendu à la fin de la période (repère plein) et du seuil « OK » (repère pointillé). */
+function jaugeTaux(taux, attendu, seuil) {
+  const max = Math.max(100, taux || 0), pos = v => Math.max(0, Math.min(100, v / max * 100));
+  const coul = taux == null ? "#a0aec0" : taux > 100.05 ? "var(--rouge)" : taux >= seuil ? "var(--vert)" : "var(--orange)";
+  return `<div class="jauge-taux" title="Taux attendu à la fin de la période : ${nf0.format(attendu)} % ; statut « OK » à partir de ${nf0.format(seuil)} %">
+    <i style="width:${pos(taux || 0)}%;background:${coul}"></i><b class="repere" style="left:${pos(attendu)}%"></b><b class="repere seuil" style="left:${pos(seuil)}%"></b></div>`;
+}
+function enumererCourt(xs, n = 3) {
+  return xs.length <= n ? xs.join(", ") : `${xs.slice(0, n).join(", ")} et ${xs.length - n} autre${xs.length - n > 1 ? "s" : ""}`;
+}
+/* Suivi des rapports de la période : ensemble des EPN (reçus, délais, retours) ou EPN suivi (transmission, qualité, suite). */
+function suiviHtml(d) {
+  const s = d.suivi;
+  if (!s) return "";
+  const carte = (ic, coul, libelle, valeur, detail) => `<div class="suivi ${coul}"><span class="pastille-suivi">${icone(ic)}</span>
+    <div style="min-width:0"><div class="libelle">${libelle}</div><div class="valeur-suivi">${valeur}</div><div class="detail">${detail}</div></div></div>`;
+  let cartes;
+  if (d.epn) {
+    const l = d.lignes[0] || {};
+    const recu = l.date_reception ? `reçu le ${dateFr(l.date_reception)}` : "date de réception non saisie";
+    const limite = l.date_limite ? ` · limite ${dateFr(l.date_limite)}` : "";
+    cartes = [
+      l.ecart_jours == null ? carte("calendrier", "gris", "Transmission du rapport", "Non renseignée", esc(recu + limite))
+        : l.ecart_jours > 0 ? carte("calendrier", "rouge", "Transmission du rapport", `${l.ecart_jours} j de retard`, esc(recu + limite))
+          : carte("calendrier", "vert", "Transmission du rapport", "Dans les délais", esc(recu + limite)),
+      carte("fichier", l.anomalies_majeures ? "orange" : "vert", "Qualité du rapport", `Forme ${pct(l.forme)} · fond ${pct(l.fond)}`,
+        l.anomalies_majeures ? `${accord(l.anomalies_majeures, "anomalie majeure", "anomalies majeures")}` : "aucune anomalie majeure"),
+      l.retour ? carte("exclamation", "rouge", "Suite à donner", "Retour au CB", "rapport à faire corriger par le Contrôleur Budgétaire")
+        : carte("coche", "vert", "Suite à donner", "Exploitable", "aucun retour au CB nécessaire"),
+    ];
+  } else {
+    const hors = s.hors_delai.map(h => `${h.court} (${h.jours} j)`);
+    const delais = [hors.length ? `hors délai : ${enumererCourt(hors)}` : "", s.delai_inconnu.length ? `date non saisie : ${enumererCourt(s.delai_inconnu)}` : ""].filter(Boolean);
+    cartes = [
+      carte("depot", s.en_attente.length ? "orange" : "vert", "Rapports reçus", `${s.recus} / ${s.attendus}`,
+        s.en_attente.length ? `en attente : ${esc(enumererCourt(s.en_attente))}` : "tous les EPN suivis dans l'exercice"),
+      carte("calendrier", hors.length ? "rouge" : s.delai_inconnu.length ? "gris" : "vert", "Transmis dans les délais",
+        `${s.dans_delais.length} / ${s.recus}`, esc(delais.join(" · ") || "tous les rapports reçus dans les délais")),
+      carte(s.retours.length ? "exclamation" : "coche", s.retours.length ? "rouge" : "vert", "Rapports à retourner au CB", `${s.retours.length}`,
+        s.retours.length ? esc(enumererCourt(s.retours)) : "aucun rapport à retourner"),
+    ];
+  }
+  return `<div class="suivis">${cartes.join("")}</div>`;
+}
+/* Message d'un tableau d'exécution d'après les statuts (mêmes statuts que les pastilles du tableau). */
+function messageStatuts(lignes, nom, nomPluriel, feminin = false) {
+  const par = st => lignes.filter(l => l.statut === st).map(l => l.court || l.libelle);
+  const morceaux = [["Dépassement", "en dépassement"], ["Sous-exécution", "en sous-exécution"], ["À surveiller", "à surveiller"]]
+    .map(([st, lib]) => [par(st), lib]).filter(([xs]) => xs.length)
+    .map(([xs, lib]) => `${accord(xs.length, nom, nomPluriel)} ${lib} (${enumererCourt(xs, 4)})`);
+  if (morceaux.length) return morceaux.join(" ; ");
+  const avec = lignes.filter(l => l.statut !== "Non renseigné");
+  return avec.length ? `${avec.length > 1 ? (feminin ? "Toutes les " : "Tous les ") + nomPluriel : (feminin ? "La " : "L'") + nom} au niveau d'exécution attendu` : "Montants non renseignés";
+}
+const COUL_STATUT = { vert: "#1f9d4c", jaune: "#f59e0b", orange: "#ea580c", rouge: "#e03b3b", gris: "#a0aec0" };
+/* Classement des taux d'exécution (barres horizontales triées), avec le taux attendu et le seuil « OK ». */
+function svgClassement(items, attendu, seuil, u, L) {
+  const rows = items.filter(x => x.taux != null).sort((a, b) => b.taux - a.taux);
+  const g = Math.min(200, Math.max(96, Math.round(L * 0.22))), d = 62, h0 = 24, hb = 22, ecart = 12, bas = 22;
+  const lw = Math.max(80, L - g - d);
+  const max = Math.max(100, ...rows.map(x => Math.ceil(x.taux / 25) * 25));
+  const X = t => g + lw * Math.max(0, Math.min(t, max)) / max;
+  const H = h0 + rows.length * (hb + ecart) + bas;
+  const car = Math.max(8, Math.floor((g - 14) / 7.2));
+  let s = `<svg viewBox="0 0 ${L} ${H}" width="${L}" height="${H}" ${TXT} role="img" aria-label="Classement des taux d'exécution">`;
+  for (let t = 0; t <= max; t += 25) {
+    s += `<line x1="${X(t)}" x2="${X(t)}" y1="${h0 - 4}" y2="${H - bas + 2}" stroke="#e8edf3"/><text x="${X(t)}" y="${H - 6}" text-anchor="middle" font-size="11.5" fill="#56657a">${t} %</text>`;
+  }
+  const valeurs = [];
+  rows.forEach((x, i) => {
+    const y = h0 + i * (hb + ecart), nom = x.libelle.length > car ? x.libelle.slice(0, car - 1) + "…" : x.libelle;
+    const info = `${x.libelle} : ${pct(x.taux)} (${statutTexte(x.statut)}) – exécuté ${montant(x.realise, u)} sur ${montant(x.prevu, u)}`;
+    s += `<g ${x.cle ? `class="barre-epn" data-epn="${esc(x.cle)}"` : ""}><title>${esc(info)}${x.cle ? " – cliquer pour afficher son tableau de bord" : ""}</title>`;
+    s += `<text x="${g - 10}" y="${y + hb / 2 + 4.5}" text-anchor="end" font-size="12.5" font-weight="600" fill="#0f1e36">${esc(nom)}</text>`;
+    s += `<rect x="${g}" y="${y}" width="${Math.max(2, X(x.taux) - g)}" height="${hb}" rx="3" fill="${COUL_STATUT[x.couleur] || "#a0aec0"}"/>`;
+    s += "</g>";
+    valeurs.push(`<text x="${X(x.taux) + 6}" y="${y + hb / 2 + 4.5}" font-size="12.5" font-weight="700" fill="#0f1e36" stroke="#fff" stroke-width="4" paint-order="stroke" pointer-events="none">${pct(x.taux)}</text>`);
+  });
+  // repères, par-dessus les barres et sous les valeurs : seuil « OK » (étiquette à gauche du trait) et taux attendu (à droite)
+  s += `<line x1="${X(seuil)}" x2="${X(seuil)}" y1="${h0 - 8}" y2="${H - bas + 2}" stroke="#6b778a" stroke-width="1.5" stroke-dasharray="2 3"/>`;
+  s += `<line x1="${X(attendu)}" x2="${X(attendu)}" y1="${h0 - 8}" y2="${H - bas + 2}" stroke="#0f1e36" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+  const libSeuil = `seuil ${nf0.format(seuil)} %`, libAttendu = `attendu ${nf0.format(attendu)} %`;
+  if (X(attendu) + 4 + libAttendu.length * 6.8 <= L) {
+    s += `<text x="${X(seuil) - 4}" y="${h0 - 11}" text-anchor="end" font-size="11.5" fill="#56657a">${libSeuil}</text>`;
+    s += `<text x="${X(attendu) + 4}" y="${h0 - 11}" font-size="11.5" font-weight="700" fill="#0f1e36">${libAttendu}</text>`;
+  } else {  // taux attendu au bord droit (fin d'exercice) : une seule étiquette, à gauche des repères
+    s += `<text x="${X(attendu) - 4}" y="${h0 - 11}" text-anchor="end" font-size="11.5" fill="#56657a">${libSeuil} · <tspan font-weight="700" fill="#0f1e36">${libAttendu}</tspan></text>`;
+  }
+  s += valeurs.join("");
+  return s + "</svg>";
 }
 const UNITE_KPI = ' <span class="unite-kpi">(FCFA)</span>';
 function carteKpi(ic, fond, libelle, valeur, delta) {
@@ -363,15 +431,21 @@ async function pageTableau() {
     + `<button class="bouton primaire" id="actualiser">${icone("actualiser")}Actualiser</button>`;
   const sousExec = d.lignes.filter(l => l.statut === "Sous-exécution" || l.statut === "À surveiller").length;
   const kpis = `<div class="kpis">
-    ${carteKpi("base", "fond-bleu", `Crédits budgétaires${UNITE_KPI}`, montant(k.credits, u, false), variationHtml(c.credits, c.libelle))}
+    ${carteKpi("base", "fond-bleu", `Crédits budgétaires${UNITE_KPI}`, montant(k.credits, u, false), variationHtml(c.credits, c.libelle, false, false, true))}
     ${carteKpi("coche", "fond-vert", `Exécution budgétaire${UNITE_KPI}`, montant(k.execution, u, false), variationHtml(c.execution, c.libelle))}
-    ${carteKpi("pourcent", "fond-orange", "Taux d'exécution", pct(k.taux), variationHtml(c.taux, c.libelle, true))}
+    ${carteKpi("pourcent", "fond-orange", "Taux d'exécution", pct(k.taux), jaugeTaux(k.taux, d.attendu, d.objectif)
+      + (c.taux != null ? variationHtml(c.taux, `${c.libelle} · attendu ${nf0.format(d.attendu)} %`, true)
+        : `<div class="delta">attendu ${nf0.format(d.attendu)} % · seuil ${nf0.format(d.objectif)} %</div>`))}
     ${carteKpi("alerte", "fond-rouge", `Écarts à analyser${UNITE_KPI}`, montant(k.ecarts, u, false),
       c.ecarts != null ? variationHtml(c.ecarts, c.libelle, false, true)
         : unEpn ? `<div class="delta">statut : ${esc(statutTexte((d.lignes[0] || {}).statut || "—"))}</div>` : `<div class="delta">${sousExec} EPN à suivre sur ${k.epn}</div>`)}
   </div>`;
 
-  const evolution = `<div class="panneau"><h2>${icone("histogramme")}Évolution de l'exécution budgétaire</h2>
+  const titreEvolution = k.taux == null ? "Évolution de l'exécution budgétaire"
+    : c.taux == null ? `Taux d'exécution de ${pct(k.taux)} au ${d.periode.court}`
+      : `Taux d'exécution ${Math.abs(c.taux) < 0.05 ? "stable" : c.taux > 0 ? "en hausse" : "en baisse"} : ${pct(k.taux)} au ${d.periode.court} (${signe(c.taux, nf1.format(Math.abs(c.taux)) + " pt")})`;
+  const evolution = `<div class="panneau"><h2>${icone("histogramme")}${esc(titreEvolution)}</h2>
+    <div class="libelle-panneau">Évolution de l'exécution budgétaire sur l'exercice ${d.periode.annee}</div>
     <div class="legende"><span><i style="background:#1565d8"></i>Crédits (${esc(u.libelle)})</span><span><i class="rond" style="background:#1f9d4c"></i>Taux d'exécution (%)</span></div>
     <div class="graphique" id="graph-evolution-tdb"></div></div>`;
 
@@ -398,39 +472,59 @@ async function pageTableau() {
   const ligneTotal = `<tr class="total"><td class="texte">Total</td><td>${montant(tot.credits, u, false)}</td><td>${montant(tot.execution, u, false)}</td><td>${pct(tot.taux)}</td><td>${ecartHtml(tot.ecart_net)}</td><td class="centre">–</td></tr>`;
   const sources = [...new Set(d.lignes.map(l => l.source).filter(Boolean))];
   const enTete = `<tr><th id="col-detail">${unEpn ? "Catégorie de dépense" : "EPN"}</th><th>Crédits<small>FCFA</small></th><th>Exécution<small>FCFA</small></th><th>Taux<small>%</small></th><th>Écart<small>FCFA</small></th><th>Statut</th></tr>`;
-  const pied = `<p class="aide" style="margin:10px 0 0">Source des montants : ${esc(sources.join(" ; ") || "—")}. Taux attendu à la fin de la période : ${nf0.format(d.attendu)} % (statut « OK » à partir de ${nf0.format(d.objectif)} %).</p>`;
+  const pied = `<p class="aide" style="margin:10px 0 0">Taux attendu à la fin de la période : ${nf0.format(d.attendu)} % (statut « OK » à partir de ${nf0.format(d.objectif)} %).</p>`;
   const detail = unEpn
-    ? `<div class="panneau"><h2>${icone("tableau")}Exécution par catégorie de dépense</h2>
+    ? `<div class="panneau"><h2>${icone("tableau")}${esc(messageStatuts(d.categories, "catégorie", "catégories", true))}</h2>
+        <div class="libelle-panneau">Exécution par catégorie de dépense</div>
         <div class="defilant"><table class="donnees"><thead>${enTete}</thead><tbody>
         ${d.categories.map(l => `<tr><td class="texte"><b>${esc(l.libelle)}</b></td><td>${montant(l.credits, u, false)}</td><td>${montant(l.execution, u, false)}</td>
           <td class="${l.statut === "OK" ? "taux-ok" : l.statut === "Non renseigné" ? "" : "taux-ko"}">${pct(l.taux)}</td><td>${ecartHtml(l.ecart)}</td><td class="centre">${statutHtml(l.statut, l.couleur)}</td></tr>`).join("")
           || `<tr><td colspan="6" class="texte" style="text-align:center;color:#6b778a">Répartition par catégorie non disponible pour ce rapport.</td></tr>`}
         ${ligneTotal}</tbody></table></div>${pied}</div>`
-    : `<div class="panneau"><h2>${icone("tableau")}<span id="titre-detail">Détail par EPN</span>
+    : `<div class="panneau"><h2>${icone("tableau")}<span id="message-detail"></span>
         <span class="droite onglets compact" id="onglets-detail"><button data-v="epn" class="actif">EPN</button><button data-v="ministere">Ministère</button></span></h2>
+        <div class="libelle-panneau" id="titre-detail">Détail par EPN</div>
         <div class="defilant"><table class="donnees"><thead>${enTete}</thead><tbody id="corps-detail"></tbody></table></div>
         <p class="aide" style="margin:8px 0 0">Cliquez sur un EPN pour afficher son propre tableau de bord.</p>${pied}</div>`;
 
-  const vues = unEpn ? [["trimestre", "Par trimestre"], ["nature", "Par nature de dépense"]] : [["epn", "Par EPN"], ["nature", "Par nature de dépense"]];
-  const graph = `<div class="panneau"><h2>${icone("courbe")}Graphique d'analyse</h2>
-    <div class="onglets" id="onglets-graph">${vues.map(([cle, lib], i) => `<button data-g="${cle}" class="${i ? "" : "actif"}">${lib}</button>`).join("")}</div>
-    <div class="legende" style="justify-content:flex-end"><span><i style="background:#1565d8"></i>${unEpn ? "Crédits / prévu" : "Prévu"}</span><span><i style="background:#f59e0b"></i>${unEpn ? "Exécution / réalisé" : "Réalisé"}</span></div>
-    <div class="graphique" id="graph-analyse"></div></div>`;
+  // Classement des taux d'exécution : par EPN ou par catégorie de dépense (un seul EPN : ses catégories)
+  const vues = unEpn ? [["categories", "Par catégorie de dépense"]] : [["epn", "Par EPN"], ["nature", "Par catégorie de dépense"]];
+  const itemsGraph = cle => cle === "categories" ? d.categories.map(x => ({ ...x, prevu: x.credits, realise: x.execution })) : (d.graphiques[cle] || []);
+  const graph = `<div class="panneau"><h2>${icone("courbe")}<span id="message-graph"></span></h2>
+    <div class="libelle-panneau">Classement des taux d'exécution – attendu ${nf0.format(d.attendu)} % à la fin de la période, statut « OK » à partir de ${nf0.format(d.objectif)} %</div>
+    ${vues.length > 1 ? `<div class="onglets" id="onglets-graph">${vues.map(([cle, lib], i) => `<button data-g="${cle}" class="${i ? "" : "actif"}">${lib}</button>`).join("")}</div>` : ""}
+    <div class="legende" id="legende-graph"></div>
+    <div class="graphique" id="graph-analyse"></div>${unEpn ? "" : '<p class="aide" style="margin:6px 0 0">Cliquez sur un EPN pour afficher son propre tableau de bord.</p>'}</div>`;
 
   const titre = unEpn ? `Tableau de bord <span class="titre-epn">${esc(d.epn.court)}</span>` : "Tableau de bord";
   const sous = unEpn ? `${esc(d.epn.epn)}${d.epn.tutelle ? " · " + esc(d.epn.tutelle) : ""} · <a class="lien-fiche" href="#/epn/${encodeURIComponent(d.epn.cle)}">${icone("dossier")}Fiche et analyses de l'EPN</a>`
     : "Ensemble des EPN · analyse des rapports des contrôleurs budgétaires";
-  contenu().innerHTML = entete(titre, sous, actions)
-    + kpis + `<div class="grille-3">${evolution}${panneauRatios}${synthese}</div>` + detail + graph
+  const fraicheur = `<span class="fraicheur">Montants : ${esc(sources.join(" ; ") || "non renseignés")} · ${accord(d.lignes.length, "rapport analysé", "rapports analysés")}${d.suivi && d.suivi.derniere_analyse ? ` · dernière analyse le ${dateFr(d.suivi.derniere_analyse)}` : ""}</span>`;
+  contenu().innerHTML = entete(titre, sous + fraicheur, actions)
+    + kpis + suiviHtml(d) + `<div class="grille-3">${evolution}${panneauRatios}${synthese}</div>` + detail + graph
     + panneauDifficultesHtml(d.difficultes);
   brancherDifficultes();
 
   const dessiner = cle => {
-    const donnees = d.graphiques[cle] || [];
+    const donnees = itemsGraph(cle).filter(x => x.taux != null);
     const el = document.getElementById("graph-analyse");
-    if (donnees.length) graphique(el, L => svgGroupes(donnees, u, L));
+    const [nom, noms, fem] = cle === "epn" ? ["EPN", "EPN", false] : ["catégorie", "catégories", true];
+    const ok = donnees.filter(x => x.statut === "OK").length;
+    document.getElementById("message-graph").textContent = !donnees.length ? "Classement des taux d'exécution"
+      : ok === donnees.length ? `${donnees.length > 1 ? (fem ? "Toutes les " : "Tous les ") + noms + " atteignent" : (fem ? "La " : "L'") + nom + " atteint"} le seuil de ${nf0.format(d.objectif)} %`
+        : !ok ? `${fem ? "Aucune" : "Aucun"} ${nom} n'atteint le seuil de ${nf0.format(d.objectif)} %`
+          : `${ok} ${ok > 1 ? noms : nom} sur ${donnees.length} ${ok > 1 ? "atteignent" : "atteint"} le seuil de ${nf0.format(d.objectif)} %`;
+    const ORDRE = ["OK", "À surveiller", "Sous-exécution", "Dépassement", "Non renseigné"];
+    const presents = [...new Set(donnees.map(x => x.couleur + "|" + x.statut))].sort((a, b) => ORDRE.indexOf(a.split("|")[1]) - ORDRE.indexOf(b.split("|")[1]));
+    document.getElementById("legende-graph").innerHTML = presents.map(c => { const [coul, st] = c.split("|"); return `<span><i style="background:${COUL_STATUT[coul] || "#a0aec0"}"></i>${esc(st)}</span>`; }).join("")
+      + `<span><i class="trait-repere"></i>taux attendu</span><span><i class="trait-repere seuil"></i>seuil « OK »</span>`;
+    if (donnees.length) graphique(el, L => svgClassement(donnees, d.attendu, d.objectif, u, L));
     else { DESSINS.delete(el); el.innerHTML = `<p class="aide">Données non disponibles pour cette vue.</p>`; }
     document.querySelectorAll("#onglets-graph button").forEach(b => b.classList.toggle("actif", b.dataset.g === cle));
+  };
+  document.getElementById("graph-analyse").onclick = ev => {
+    const b = ev.target.closest && ev.target.closest(".barre-epn");
+    if (b) { choisirEpn(b.dataset.epn); window.scrollTo(0, 0); pageTableau(); }
   };
   graphique(document.getElementById("graph-evolution-tdb"), L => svgBarresCourbe(d.evolution, u, L));
   dessiner(vues[0][0]);
@@ -440,6 +534,7 @@ async function pageTableau() {
       const parEpn = v === "epn";
       document.getElementById("corps-detail").innerHTML = (parEpn ? d.lignes : d.ministeres).map(l => ligneHtml(l, parEpn)).join("") + ligneTotal;
       document.getElementById("titre-detail").textContent = parEpn ? "Détail par EPN" : "Détail par ministère";
+      document.getElementById("message-detail").textContent = parEpn ? messageStatuts(d.lignes, "EPN", "EPN") : messageStatuts(d.ministeres, "ministère", "ministères");
       document.getElementById("col-detail").textContent = parEpn ? "EPN" : "Ministère de tutelle";
       document.querySelectorAll("#onglets-detail button").forEach(b => b.classList.toggle("actif", b.dataset.v === v));
       document.querySelectorAll("#corps-detail tr.cliquable").forEach(tr => tr.onclick = () => { choisirEpn(tr.dataset.epn); window.scrollTo(0, 0); pageTableau(); });
@@ -542,11 +637,11 @@ function accord(n, singulier, plurielForme) { return `${n} ${n > 1 ? plurielForm
 function variationPoints(v) {
   return v == null ? "" : `<small class="neutre">${v >= 0 ? "↑" : "↓"} ${signe(v, nf1.format(Math.abs(v)) + " pt")}</small>`;
 }
-function jaugesRatios(liste) {
+function jaugesRatios(liste, uni = false) {
   return liste.map(x => `<div class="ratio" title="${esc(x.libelle)} : ${esc(x.formule)}">
       <div class="ratio-tete"><span><b>${x.code}</b> ${esc(x.court)}</span>
         <span class="ratio-val">${x.valeur == null ? '<span class="nc">non calculable</span>' : pct(x.valeur)} ${variationPoints(x.variation)}</span></div>
-      <div class="jauge"><i style="width:${Math.max(0, Math.min(100, x.valeur || 0))}%;background:${COUL_RATIOS[x.code]}"></i></div></div>`).join("");
+      <div class="jauge"><i style="width:${Math.max(0, Math.min(100, x.valeur || 0))}%;background:${uni ? "var(--bleu)" : COUL_RATIOS[x.code]}"></i></div></div>`).join("");
 }
 function citationsHtml(c) {
   if (!c || !c.rapports) return "";
@@ -563,7 +658,7 @@ function panneauRatiosHtml(r) {
     return `<div class="panneau">${tete}<p class="aide" style="margin:0">Ratios non disponibles pour cette période : relancez l'analyse des rapports avec cette version de l'application.</p></div>`;
   }
   const manque = r.rapports - r.disponibles;
-  return `<div class="panneau">${tete}${jaugesRatios(r.agreges.filter(x => x.code !== "RDA" || x.valeur != null))}${citationsHtml(r.citations)}
+  return `<div class="panneau">${tete}${jaugesRatios(r.agreges.filter(x => x.code !== "RDA" || x.valeur != null), true)}${citationsHtml(r.citations)}
     <p class="aide pied">${r.portee ? esc(r.portee) : "Ensemble des EPN, pondéré par les montants"}. Base : ${esc(r.bases.join(", "))} ; source : ${esc(r.sources.join(", "))}.${manque ? ` ${pluriel(manque, "rapport")} à réanalyser.` : ""}</p></div>`;
 }
 function svgStructure(lignes, L) {
@@ -628,11 +723,28 @@ function celluleRatio(x) {
 const CATEGORIES_DS = [{ code: "execution", libelle: "Exécution du budget" }, { code: "controle", libelle: "Contrôle de l'exécution du budget" },
   { code: "gestion", libelle: "Gestion de l'établissement" }];
 function tronquer(t, n) { t = String(t || ""); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t; }
+function cleDs(t) { return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+/* Plusieurs EPN : une difficulté (ou suggestion) formulée dans les mêmes termes par plusieurs CB est présentée une
+   seule fois, avec les EPN concernés (difficultés communes), les plus fréquentes d'abord. */
+function regrouperDs(items) {
+  const groupes = new Map();
+  items.forEach(e => {
+    const k = cleDs(e.texte);
+    if (!groupes.has(k)) groupes.set(k, { ...e, epns: [] });
+    if (!groupes.get(k).epns.some(x => x.id === e.id)) groupes.get(k).epns.push({ id: e.id, court: e.court });
+  });
+  return [...groupes.values()].sort((a, b) => b.epns.length - a.epns.length);
+}
 function listeDsHtml(elements, categories, avecEpn) {
   return categories.map(cat => ({ ...cat, items: elements.filter(e => e.categorie === cat.code) })).filter(g => g.items.length)
-    .map(g => `<div class="groupe-ds"><div class="cat-ds">${esc(g.libelle)} <span>(${g.items.length})</span></div><ul>${g.items.map((e, i) =>
-      `<li class="${i >= 3 && avecEpn ? "masque" : ""}" ${avecEpn ? `data-id="${e.id}" title="Voir l'analyse du rapport"` : ""}><span class="texte-ds">${insecable(avecEpn ? tronquer(e.texte, 280) : e.texte)}</span>${avecEpn ? `<span class="epn-ds">${esc(e.court)}</span>` : ""}</li>`).join("")}</ul>
-      ${avecEpn && g.items.length > 3 ? `<button class="lien voir-plus" type="button">${g.items.length === 4 ? "Voir le quatrième" : `Voir les ${g.items.length - 3} autres`}</button>` : ""}</div>`).join("");
+    .map(g => {
+      const lignes = avecEpn ? regrouperDs(g.items) : g.items;
+      const compte = lignes.length === g.items.length ? `(${g.items.length})` : `(${lignes.length} · ${g.items.length} mentions)`;
+      return `<div class="groupe-ds"><div class="cat-ds">${esc(g.libelle)} <span>${compte}</span></div><ul>${lignes.map((e, i) =>
+        `<li class="${i >= 3 && avecEpn ? "masque" : ""}" ${avecEpn ? `data-id="${e.epns[0].id}" title="Voir l'analyse du rapport"` : ""}><span class="texte-ds">${insecable(avecEpn ? tronquer(e.texte, 280) : e.texte)}</span>${avecEpn
+          ? `<span class="epns-ds">${e.epns.length > 1 ? `<span class="nb-ds">${e.epns.length} EPN</span>` : ""}${e.epns.map(x => `<span class="epn-ds" data-id="${x.id}" title="Voir l'analyse du rapport de ${esc(x.court)}">${esc(x.court)}</span>`).join("")}</span>` : ""}</li>`).join("")}</ul>
+      ${avecEpn && lignes.length > 3 ? `<button class="lien voir-plus" type="button">${lignes.length === 4 ? "Voir le quatrième" : `Voir les ${lignes.length - 3} autres`}</button>` : ""}</div>`;
+    }).join("");
 }
 function panneauDifficultesHtml(ds) {
   const n = ds ? ds.difficultes.length : 0, m = ds ? ds.suggestions.length : 0;
@@ -654,6 +766,7 @@ function panneauDifficultesHtml(ds) {
 }
 function brancherDifficultes() {
   document.querySelectorAll(".ds li[data-id]").forEach(li => li.onclick = () => ouvrirRapport(+li.dataset.id));
+  document.querySelectorAll(".ds .epn-ds[data-id]").forEach(b => b.onclick = ev => { ev.stopPropagation(); ouvrirRapport(+b.dataset.id); });
   document.querySelectorAll(".ds .voir-plus").forEach(b => b.onclick = () => {
     b.parentElement.querySelectorAll("li.masque").forEach(li => li.classList.remove("masque"));
     b.remove();

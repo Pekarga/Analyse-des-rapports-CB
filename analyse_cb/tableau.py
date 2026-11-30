@@ -62,7 +62,7 @@ def lignes_epn(records: list[dict], parametres: dict) -> list[dict]:
             "statut": statut, "couleur": couleur, "source": m.get("source", ""), "natures": m.get("natures", {}),
             "forme": r["score_forme"], "fond": r["score_fond"], "anomalies_majeures": r["anomalies_majeures"],
             "retour": bool(r["retour"]), "ecart_jours": r["ecart_jours"], "controleur": r["controleur"],
-            "date_reception": r["date_reception"],
+            "date_reception": r["date_reception"], "date_limite": r["date_limite"], "date_analyse": r["date_analyse"],
         })
     return out
 
@@ -183,8 +183,12 @@ def tableau_de_bord(periode_cle: str | None, parametres: dict, epn: str | None =
                 agg = natures.setdefault(cle, {"libelle": libelle, "prevu": 0.0, "realise": 0.0})
                 agg["prevu"] += n.get("prevu") or 0
                 agg["realise"] += n.get("realise") or 0
+    for n in natures.values():  # taux et statut de chaque catégorie (classement des taux d'exécution)
+        n["taux"] = n["realise"] / n["prevu"] * 100 if n["prevu"] else None
+        n["statut"], n["couleur"] = statut_execution(n["taux"], p["rang"], parametres)
     graphiques = {
-        "epn": [{"libelle": l["court"], "prevu": l["credits"], "realise": l["execution"]} for l in lignes
+        "epn": [{"libelle": l["court"], "cle": l["epn_cle"], "prevu": l["credits"], "realise": l["execution"],
+                 "taux": l["taux"], "statut": l["statut"], "couleur": l["couleur"]} for l in lignes
                 if l["credits"] is not None],
         "nature": [natures[c] for c, _ in NATURES if c in natures],
         "trimestre": [{"libelle": e["libelle"], "prevu": e["credits"], "realise": e["execution"]} for e in evolution
@@ -222,12 +226,31 @@ def tableau_de_bord(periode_cle: str | None, parametres: dict, epn: str | None =
         "graphiques": graphiques, "alertes": alertes, "synthese": synthese, "objectif": obj,
         "attendu": TAUX_ATTENDU.get(p["rang"], 100.0),
         "badge": sum(1 for a in alertes if a["niveau"] in ("critique", "attention")),
+        "suivi": suivi_rapports(p, records, epn),
         "rapports": {
             "total": len(records), "retours": sum(1 for r in records if r["retour"]),
             "hors_delai": sum(1 for r in records if (r["ecart_jours"] or 0) > 0),
             "forme_moyenne": sum(r["score_forme"] for r in records) / len(records) if records else None,
         },
     }
+
+
+def suivi_rapports(p: dict, records: list[dict], epn: str | None = None) -> dict:
+    """Suivi des rapports de la période : reçus au regard des EPN suivis dans l'exercice (EPN dont au moins un
+    rapport de l'exercice a été analysé), transmission dans les délais, rapports à retourner au CB."""
+    noms = {e["cle"]: e["court"] for e in epns()}
+    suivis = {epn_du(r) for r in lister(epn=epn) if r["annee"] == p["annee"]}
+    recus = {epn_du(r) for r in records}
+    dans, hors, inconnu = [], [], []
+    for r in records:
+        j = r["ecart_jours"]
+        (inconnu if j is None else hors if j > 0 else dans).append(
+            {"court": _nom_court(r), "jours": j} if j is not None and j > 0 else _nom_court(r))
+    return {"attendus": len(suivis | recus), "recus": len(records),
+            "en_attente": sorted(noms.get(c, c) for c in suivis - recus),
+            "dans_delais": sorted(dans), "hors_delai": sorted(hors, key=lambda x: -x["jours"]),
+            "delai_inconnu": sorted(inconnu), "retours": sorted(_nom_court(r) for r in records if r["retour"]),
+            "derniere_analyse": max((r["date_analyse"] or "" for r in records), default="") or None}
 
 
 def _ratios_periode(records: list[dict], precedents: list[dict], portee: str = "") -> dict:
