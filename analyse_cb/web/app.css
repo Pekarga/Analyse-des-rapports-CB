@@ -389,8 +389,16 @@ span.cite { margin-left: 4px; }
 .entete h1 a.fil:hover { text-decoration: underline; }
 .fil-sep { color: var(--gris); font-weight: 400; margin: 0 4px; }
 .bouton.petit { padding: 4px 10px; font-size: 12.5px; gap: 5px; border-radius: 6px; }
-.actions-ligne { display: flex; gap: 6px; justify-content: center; }
-.table-fiche td.texte { min-width: 230px; }
+.bouton.petit svg { width: 14px; height: 14px; }
+.bouton.supprimer-analyse:hover { background: var(--rouge-clair); }
+#table-rapports .supprimer-analyse span { display: none; }  /* liste : icône seule, libellé en info-bulle */
+#table-rapports .supprimer-analyse { padding: 5px 8px; }
+#table-rapports th, #table-rapports td { padding-left: 6px; padding-right: 6px; }  /* la colonne « Supprimer » tient sans défilement */
+.actions-ligne { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; min-width: 182px; max-width: 260px; margin: 0 auto; }
+.actions-ligne .supprimer-analyse span { display: none; }  /* fiche de l'EPN : icône seule, libellé en info-bulle */
+.actions-ligne .supprimer-analyse { padding: 4px 8px; }
+.table-fiche td.texte { min-width: 200px; }
+.table-fiche td .sous-ligne { white-space: normal; min-width: 150px; }
 .annee-frise { font-size: 12px; font-weight: 700; color: var(--encre-2); align-self: center; margin-right: 2px; }
 .entete .sous a.lien-fiche { display: inline-flex; align-items: center; gap: 5px; color: var(--bleu); font-weight: 600; text-decoration: none; }
 .entete .sous a.lien-fiche:hover { text-decoration: underline; }

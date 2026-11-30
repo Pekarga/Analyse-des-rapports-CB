@@ -605,7 +605,7 @@ async function ficheEpn(cle) {
         <div class="sous-ligne">${a.date_reception ? `reçu le ${dateFr(a.date_reception)} · ` : ""}${a.date_limite ? `limite ${dateFr(a.date_limite)}` : ""}</div></td>
       <td>${pct(a.score_forme)}</td><td>${pct(a.score_fond)}</td><td class="centre">${a.anomalies_majeures}</td>
       <td class="centre">${statutHtml(a.retour ? "Retour au CB" : "Exploitable", a.retour ? "rouge" : "vert")}</td>
-      <td class="centre"><div class="actions-ligne"><button class="bouton petit" data-voir="${a.id}">Voir</button><button class="bouton petit" data-word="${a.id}" ${a.word_existe ? "" : "disabled"} title="${a.word_existe ? "Ouvrir le fichier d'analyse au format Word" : "Pas de fichier Word pour cette analyse (antérieure à la version 3.8 ou format Excel seul)"}">Word</button><button class="bouton petit" data-excel="${a.id}" ${a.fichier_existe && a.fichier_excel !== false ? "" : "disabled"} title="Ouvrir le fichier d'analyse au format Excel">Excel</button><button class="bouton petit" data-rapport="${a.id}" ${a.rapport_conserve ? "" : "disabled"} title="${a.rapport_conserve ? "Ouvrir le rapport du CB" : "Rapport non conservé (analyse antérieure à la version 3.4)"}">Rapport</button></div></td></tr>`;
+      <td class="centre"><div class="actions-ligne"><button class="bouton petit" data-voir="${a.id}">Voir</button><button class="bouton petit" data-word="${a.id}" ${a.word_existe ? "" : "disabled"} title="${a.word_existe ? "Ouvrir le fichier d'analyse au format Word" : "Pas de fichier Word pour cette analyse (antérieure à la version 3.8 ou format Excel seul)"}">Word</button><button class="bouton petit" data-excel="${a.id}" ${a.fichier_existe && a.fichier_excel !== false ? "" : "disabled"} title="Ouvrir le fichier d'analyse au format Excel">Excel</button><button class="bouton petit" data-rapport="${a.id}" ${a.rapport_conserve ? "" : "disabled"} title="${a.rapport_conserve ? "Ouvrir le rapport du CB" : "Rapport non conservé (analyse antérieure à la version 3.4)"}">Rapport</button>${boutonSupprimer(a.id)}</div></td></tr>`;
   const exercices = f.annees.map(an => {
     const liste = f.analyses.filter(a => a.annee === an).sort((x, y) => x.rang - y.rang);
     return `<div class="panneau" style="margin-top:16px"><h2>${icone("calendrier")}Exercice ${an}<span class="droite">${friseHtml(liste.map(a => ({ ...a, retour: a.retour, forme: a.score_forme })), an)}</span></h2>
@@ -626,6 +626,32 @@ async function ficheEpn(cle) {
   document.querySelectorAll("[data-word]").forEach(b => b.onclick = () => post("/api/ouvrir", { quoi: "word", id: +b.dataset.word }).catch(err => toast(err.message, "erreur")));
   document.querySelectorAll("[data-rapport]").forEach(b => b.onclick = () => post("/api/ouvrir", { quoi: "rapport", id: +b.dataset.rapport }).catch(err => toast(err.message, "erreur")));
   document.querySelectorAll(".puce-periode[data-id]").forEach(x => x.onclick = () => ouvrirRapport(+x.dataset.id));
+  brancherSupprimer(id => {
+    const a = f.analyses.find(x => x.id === id);
+    return a && { epn: f.sigle || f.epn, periode: a.court };
+  }, () => f.analyses.length > 1 ? ficheEpn(cle) : location.replace("#/epn"));
+}
+/* Suppression d'une analyse : retirée de l'historique (tableau de bord, comparaisons, fiche de l'EPN) ; les fichiers
+   d'analyse Word et Excel et la copie du rapport restent dans leur dossier. */
+function boutonSupprimer(id) {
+  return `<button class="bouton petit danger supprimer-analyse" type="button" data-supprimer-analyse="${id}" title="Supprimer cette analyse">${icone("corbeille")}<span>Supprimer</span></button>`;
+}
+async function supprimerAnalyse(id, info) {
+  const nom = info ? [info.epn, info.periode].filter(Boolean).join(" – ") : "";
+  const quoi = nom ? `l'analyse « ${nom} »` : "cette analyse";
+  if (!confirm(`Supprimer ${quoi} ?\n\nElle sera retirée de l'historique, du tableau de bord et des comparaisons. Les fichiers d'analyse (Word, Excel) et la copie du rapport restent dans leur dossier.`)) return false;
+  try { await post("/api/supprimer", { id }); }
+  catch (err) { toast(err.message, "erreur"); return false; }
+  toast("Analyse supprimée.");
+  await majEnvironnement();
+  return true;
+}
+function brancherSupprimer(infos, apres) {
+  document.querySelectorAll("[data-supprimer-analyse]").forEach(b => b.onclick = async ev => {
+    ev.stopPropagation();  // la ligne ouvre l'analyse : le clic sur le bouton ne doit pas l'ouvrir
+    const id = +b.dataset.supprimerAnalyse;
+    if (await supprimerAnalyse(id, infos(id))) await apres();
+  });
 }
 
 /* ------------------------------------------------------------------ ratios de gestion *//* ------------------------------------------------------------------ ratios de gestion */
@@ -1430,7 +1456,7 @@ async function pageRapports() {
   const opts = [`<option value="">Toutes les périodes</option>`].concat(d.periodes.map(p => `<option value="${p.cle}">${esc(p.libelle)}</option>`)).join("");
   contenu().innerHTML = entete("Analyses par EPN", "Toutes les analyses, de la plus récente à la plus ancienne : cliquez sur une ligne pour lire l'analyse",
     `<div class="onglets compact"><button type="button" id="vers-epn">Par EPN</button><button class="actif" type="button">Toutes les analyses</button></div><div class="choix-periode">${icone("calendrier")}<select id="filtre-periode">${opts}</select></div><div class="choix-periode"><input id="recherche" placeholder="Rechercher un EPN, un CB…" style="border:0;outline:0;min-width:220px"></div>`)
-    + `<div class="panneau"><div class="defilant"><table class="donnees" id="table-rapports"><thead><tr><th>EPN</th><th>Période</th><th>Contrôleur Budgétaire</th><th>Date limite</th><th>Réception</th><th>Délai</th><th>Forme</th><th>Fond</th><th>Anomalies majeures</th><th>Suite</th><th>Analysé le</th></tr></thead><tbody></tbody></table></div></div>`;
+    + `<div class="panneau"><div class="defilant"><table class="donnees" id="table-rapports"><thead><tr><th>EPN</th><th>Période</th><th>Contrôleur Budgétaire</th><th>Date limite</th><th>Réception</th><th>Délai</th><th>Forme</th><th>Fond</th><th>Anomalies majeures</th><th>Suite</th><th>Analysé le</th><th></th></tr></thead><tbody></tbody></table></div></div>`;
   const remplir = () => {
     const per = document.getElementById("filtre-periode").value, q = document.getElementById("recherche").value.toLowerCase();
     const rows = d.rapports.filter(r => (!per || r.periode_cle === per) && (!q || `${r.epn} ${r.controleur} ${r.tutelle}`.toLowerCase().includes(q)));
@@ -1439,9 +1465,11 @@ async function pageRapports() {
       <td class="texte">${esc(r.controleur || "—")}</td><td class="centre">${dateFr(r.date_limite)}</td><td class="centre">${dateFr(r.date_reception)}</td>
       <td class="centre">${r.ecart_jours == null ? "—" : r.ecart_jours > 0 ? statutHtml(`+${r.ecart_jours} j`, "rouge") : statutHtml("Dans les délais", "vert")}</td>
       <td>${pct(r.score_forme)}</td><td>${pct(r.score_fond)}</td><td class="centre">${r.anomalies_majeures}</td>
-      <td class="centre">${statutHtml(r.retour ? "Retour au CB" : "Exploitable", r.retour ? "rouge" : "vert")}</td><td class="centre">${dateFr(r.date_analyse)}</td></tr>`).join("")
-      || `<tr><td colspan="11" class="texte" style="text-align:center;color:#6b778a">Aucun rapport ne correspond à la recherche.</td></tr>`;
+      <td class="centre">${statutHtml(r.retour ? "Retour au CB" : "Exploitable", r.retour ? "rouge" : "vert")}</td><td class="centre">${dateFr(r.date_analyse)}</td>
+      <td class="centre">${boutonSupprimer(r.id)}</td></tr>`).join("")
+      || `<tr><td colspan="12" class="texte" style="text-align:center;color:#6b778a">Aucun rapport ne correspond à la recherche.</td></tr>`;
     document.querySelectorAll("#table-rapports tr.cliquable").forEach(tr => tr.onclick = () => ouvrirRapport(+tr.dataset.id));
+    brancherSupprimer(id => d.rapports.find(r => r.id === id), async () => { d.rapports = (await api("/api/rapports")).rapports; d.rapports.length ? remplir() : pageRapports(); });
   };
   document.getElementById("filtre-periode").onchange = remplir;
   document.getElementById("recherche").oninput = remplir;
@@ -1470,7 +1498,7 @@ async function ouvrirRapport(id) {
       <button class="bouton ${r.fichier_word_existe ? "" : "primaire"}" id="t-excel" ${r.fichier_existe ? "" : "disabled"}>${icone("ouvrir")}${r.fichier_excel === false ? "Ouvrir le fichier d'analyse" : r.fichier_word_existe ? "Ouvrir l'Excel" : "Ouvrir le fichier d'analyse"}</button>
       <button class="bouton" id="t-dossier" ${r.fichier_existe ? "" : "disabled"}>${icone("dossier")}Dossier</button>
       <button class="bouton" id="t-epn">${icone("accueil")}Fiche de l'EPN</button>
-      <button class="bouton danger" id="t-supprimer">${icone("corbeille")}Retirer de l'historique</button></div>
+      <button class="bouton danger" id="t-supprimer">${icone("corbeille")}Supprimer l'analyse</button></div>
     <div class="panneau"><h2>Appréciation générale</h2><div class="prose">${paragraphes || "<p>—</p>"}</div>
       <h3 style="margin:12px 0 4px;font-size:14px">Suite à donner</h3><div class="prose">${texteHtml(D.suite) || "<p>—</p>"}</div></div>
     ${(D.alertes || []).length ? `<div class="panneau"><h2>Alertes</h2><ul class="constats">${D.alertes.map(a => `<li><span class="g ${a.niveau === "critique" ? "Majeure" : a.niveau === "attention" ? "Mineure" : "Information"}">${a.niveau === "critique" ? "Critique" : a.niveau === "attention" ? "À traiter" : "Info"}</span><span><b>${esc(a.titre)}</b> – ${esc(a.detail)}</span></li>`).join("")}</ul></div>` : ""}
@@ -1509,9 +1537,8 @@ async function ouvrirRapport(id) {
   if (lienNatures) lienNatures.onclick = () => allerEpn(r.epn_cle, "natures", r.periode_cle);
   document.getElementById("t-epn").onclick = () => { fermerTiroir(); location.replace("#/epn/" + encodeURIComponent(r.epn_cle)); };
   document.getElementById("t-supprimer").onclick = async () => {
-    if (!confirm("Retirer cette analyse de l'historique ? Le fichier Excel n'est pas supprimé.")) return;
-    await post("/api/supprimer", { id });
-    fermerTiroir(); toast("Analyse retirée de l'historique."); await majEnvironnement(); router();
+    if (!(await supprimerAnalyse(id, { epn: r.sigle || r.epn, periode: r.periode }))) return;
+    fermerTiroir(); router();
   };
 }
 
