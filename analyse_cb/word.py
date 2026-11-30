@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 
 from docx import Document
-from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -73,22 +73,52 @@ def _ecrire(cellule, texte, gras: bool = False, taille: float = 9, centre: bool 
 
 
 COCHEE, VIDE = "\u2611", "\u2610"  # ☑ ☐
+CRITERES_DS = {"difficultes": ("Pertinence", "Exhaustivité"),
+               "suggestions": ("Pertinence", "Exhaustivité", "Cohérence entre difficultés et suggestions")}
 
 
-def _case(cellule, cochee: bool, couleur: str | None = None) -> None:
-    """Case à cocher (☑ cochée, ☐ vide), centrée ; la case cochée est légèrement colorée."""
-    cellule.text = ""
-    p = cellule.paragraphs[0]
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.space_after = Pt(0)
+def _symbole(p, cochee: bool, taille: float):
     r = p.add_run(COCHEE if cochee else VIDE)
-    r.font.size = Pt(13)
+    r.font.size = Pt(taille)
     r.font.name = "Segoe UI Symbol"
     r._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "Segoe UI Symbol")
-    if cochee:
-        r.bold = True
-        if couleur:
-            _ombrer(cellule, couleur)
+    r.bold = cochee
+    return r
+
+
+def _cases(cellule, choix: list[tuple[str, bool]], vertical: bool = False, taille: float = 9,
+           note: str = "", centre: bool = True) -> None:
+    """Cases à cocher libellées, comme dans la fiche d'analyse (« ☑ Oui ☐ Non », « ☐ Délai respecté »…) :
+    la case correspondante est cochée, les autres restent vides ; `note` s'ajoute en petit dessous."""
+    cellule.text = ""
+    p = cellule.paragraphs[0]
+    for i, (libelle, cochee) in enumerate(choix):
+        if i and vertical:
+            p = cellule.add_paragraph()
+        elif i:
+            p.add_run("   ")
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER if centre else WD_ALIGN_PARAGRAPH.LEFT
+        p.paragraph_format.space_after = Pt(0)
+        _symbole(p, cochee, taille + 2.5)
+        r = p.add_run(" " + libelle)
+        r.font.size = Pt(taille)
+        r.bold = cochee
+    if note:
+        q = cellule.add_paragraph()
+        q.alignment = WD_ALIGN_PARAGRAPH.CENTER if centre else WD_ALIGN_PARAGRAPH.LEFT
+        q.paragraph_format.space_after = Pt(0)
+        r = q.add_run(note)
+        r.font.size = Pt(7.5)
+        r.italic = True
+
+
+def _oui_non(cellule, valeur: str, oui: str, non: str) -> None:
+    """« ☑ Oui ☐ Non » (ou l'inverse) ; « Sans objet » écrit en clair ; autre statut : cases vides."""
+    if valeur in (NON_APPLICABLE, SANS_OBJET):
+        _ecrire(cellule, "Sans objet", centre=True, italique=True, taille=8.5)
+    else:
+        _cases(cellule, [("Oui", valeur == oui), ("Non", valeur == non)])
+    _ombrer(cellule, FOND_STATUT.get(valeur, "FFFFFF"))
 
 
 def _bordures(table) -> None:
@@ -125,8 +155,11 @@ def _grille(t, largeurs: list[float]) -> None:
         colonne.set(qn("w:w"), str(int(Cm(l).twips)))
 
 
-def _tableau(doc, entetes: list[str], largeurs: list[float]):
-    t = doc.add_table(rows=1, cols=len(entetes))
+def _tableau(doc, entetes: list[str], largeurs: list[float], sous_entetes: list[str] | None = None):
+    """Tableau à en-tête répété sur chaque page. `sous_entetes` : seconde ligne d'en-tête ; une cellule vide de la
+    première ligne prolonge la précédente (fusion horizontale), une cellule vide de la seconde ligne prolonge celle
+    du dessus (fusion verticale)."""
+    t = doc.add_table(rows=2 if sous_entetes else 1, cols=len(entetes))
     _bordures(t)
     _grille(t, largeurs)
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -138,10 +171,32 @@ def _tableau(doc, entetes: list[str], largeurs: list[float]):
         _ombrer(cell, BLEU_FONCE)
         if etroite:
             _marges(cell, 0.05)
-    trPr = t.rows[0]._tr.get_or_add_trPr()
-    repete = OxmlElement("w:tblHeader")  # en-tête répété sur chaque page
-    repete.set(qn("w:val"), "true")
-    trPr.append(repete)
+    if sous_entetes:
+        for c, (titre, l) in enumerate(zip(sous_entetes, largeurs)):
+            cell = t.rows[1].cells[c]
+            cell.width = Cm(l)
+            if titre:
+                _ecrire(cell, titre, gras=True, taille=9, centre=True, couleur="FFFFFF")
+            _ombrer(cell, BLEU_FONCE)
+        for c in range(len(entetes)):
+            if not sous_entetes[c]:
+                fusion = t.cell(0, c).merge(t.cell(1, c))
+                _ecrire(fusion, entetes[c], gras=True, taille=9, centre=True, couleur="FFFFFF")
+                fusion.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        debut = None
+        for c in range(len(entetes) + 1):
+            if c < len(entetes) and not entetes[c] and debut is not None:
+                continue
+            if debut is not None and c - debut > 1:
+                texte = entetes[debut]
+                fusion = t.cell(0, debut).merge(t.cell(0, c - 1))
+                _ecrire(fusion, texte, gras=True, taille=9, centre=True, couleur="FFFFFF")
+            debut = c
+    for ligne in t.rows:
+        trPr = ligne._tr.get_or_add_trPr()
+        repete = OxmlElement("w:tblHeader")  # en-tête répété sur chaque page
+        repete.set(qn("w:val"), "true")
+        trPr.append(repete)
     return t
 
 
@@ -374,15 +429,17 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
     for c, val in zip(cells, [f"{res.periode.fin:%d/%m/%Y}" if res.periode.fin else "",
                               f"{res.date_limite:%d/%m/%Y}" if res.date_limite else "",
                               res.infos.date_reception.strftime("%d/%m/%Y") if res.infos.date_reception else "—",
-                              "" if ecart is None else str(ecart), res.appreciation_delai]):
+                              "" if ecart is None else str(ecart)]):
         _ecrire(c, val, centre=True)
+    _cases(cells[4], [("Délai respecté", ecart is not None and ecart <= 0), ("Hors délai", ecart is not None and ecart > 0)],
+           vertical=True, centre=False, note="" if ecart is not None and ecart <= 0 else res.appreciation_delai)
     if ecart is not None:
         _ombrer(cells[4], "FFC7CE" if ecart > 0 else "C6EFCE")
 
     # ---- II. forme
     _titre_section(doc, libelle_ligne(None, "II. ANALYSE DE LA FORME DU RAPPORT", a.get("forme")))
-    largeurs = [5.5, 1.6, 1.6, 1.6, 7.1]
-    t = _tableau(doc, ["Critères", "Conforme", "Non conforme", "Sans objet", "Préciser"], largeurs)
+    largeurs = [6.0, 3.0, 8.4]
+    t = _tableau(doc, ["Critères", "Conforme / Non conforme", "Préciser"], largeurs)
     from .canevas import PAR_CODE
     for l in _ordre_forme(res, plan):
         ligne = plan.forme.get(l.code)
@@ -392,20 +449,19 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
         texte = libelle_ligne(l.code, l.libelle, ligne).lstrip("- ").strip()
         cells = _ligne(t, [], largeurs)
         _ecrire(cells[0], texte, gras=not sous, retrait=0.35 if sous else 0)
-        for c, statut in ((cells[1], CONFORME), (cells[2], NON_CONFORME), (cells[3], NON_APPLICABLE)):
-            _case(c, l.statut == statut, FOND_STATUT.get(statut))
+        _oui_non(cells[1], l.statut, CONFORME, NON_CONFORME)
         precision = l.redige or l.precision
         if l.statut not in (CONFORME, NON_CONFORME, NON_APPLICABLE):  # « À vérifier » : aucune case cochée
             precision = f"{l.statut} : {precision}"
-        _ecrire(cells[4], precision, taille=8.5)
+        _ecrire(cells[2], precision, taille=8.5)
     _titre_section(doc, libelle_ligne(None, "Appréciation générale de la forme du rapport", a.get("appreciation_forme")))
     _paragraphes(doc, aerer(appreciation_forme(res)))
 
     # ---- III. fond
     _titre_section(doc, libelle_ligne(None, "III. ANALYSE DU FOND DU RAPPORT", a.get("fond")))
-    largeurs = [4.5, 1.6, 1.6, 1.6, 1.6, 6.5]
-    t = _tableau(doc, ["Rubriques (parties et sous-parties)", "Fiable", "Non fiable", "Cohérent", "Incohérent",
-                       "Commentaires"], largeurs)
+    largeurs = [5.2, 2.9, 2.9, 6.4]
+    t = _tableau(doc, ["Rubriques (parties et sous-parties)", "Appréciation du Chargé d'Études", "", "Commentaires"],
+                 largeurs, ["", "Fiabilité", "Cohérence", ""])
     for l in sorted((x for x in res.fond if plan.fond.get(x.code)), key=lambda x: plan.fond[x.code]):
         ligne = plan.fond[l.code]
         rub = PAR_CODE.get(l.code)
@@ -413,15 +469,15 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
         cells = _ligne(t, [], largeurs)
         _ecrire(cells[0], libelle_ligne(l.code, l.libelle, ligne).lstrip("- ").strip(), gras=not sous,
                 retrait=0.35 if sous else 0)
-        for c, valeur, attendue in ((cells[1], l.fiabilite, FIABLE), (cells[2], l.fiabilite, NON_FIABLE),
-                                    (cells[3], l.coherence, COHERENT), (cells[4], l.coherence, INCOHERENT)):
-            _case(c, valeur == attendue, FOND_STATUT.get(attendue))
+        _oui_non(cells[1], l.fiabilite, FIABLE, NON_FIABLE)
+        _oui_non(cells[2], l.coherence, COHERENT, INCOHERENT)
         commentaire = l.redige or l.commentaire
-        # Non renseigné, sans objet, à apprécier : aucune case cochée, la mention précède le commentaire
-        mentions = sorted({v for v in (l.fiabilite, l.coherence) if v not in (FIABLE, NON_FIABLE, COHERENT, INCOHERENT)})
+        # Non renseigné, à apprécier : aucune case cochée, la mention précède le commentaire
+        mentions = sorted({v for v in (l.fiabilite, l.coherence)
+                           if v not in (FIABLE, NON_FIABLE, COHERENT, INCOHERENT, SANS_OBJET, NON_APPLICABLE)})
         if mentions and not commentaire.lower().startswith(tuple(m.lower() for m in mentions)):
             commentaire = f"{' / '.join(mentions)} : {commentaire}"
-        _ecrire(cells[5], commentaire, taille=8.5)
+        _ecrire(cells[3], commentaire, taille=8.5)
     titre_fond = libelle_ligne(None, "Appréciation générale du fond du rapport", a.get("appreciation_fond"))
     _titre_section(doc, titre_fond.replace("de la forme", "du fond"))
     _paragraphes(doc, aerer(appreciation_fond(res)))
@@ -430,13 +486,12 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
     titre_ds = next((_libelle(t) for r, t in sorted(lib.items()) if re.match(r"^\s*iv\s*[.\-)]", t.lower())),
                     "IV. ANALYSE DES DIFFICULTÉS ET SUGGESTIONS FORMULÉES PAR LE CB")
     _titre_section(doc, titre_ds)
-    appreciation = "Retenue" if res.validation_directe else A_APPRECIER
     for cle, ancre, titre, entetes, largeurs in (
             ("difficultes", "difficultes", "Difficultés formulées par le CB",
              ["Catégorie", "Difficultés formulées", "Élément du rapport qui le justifie", "Appréciation du Chargé d'Études"],
-             [4.2, 7.2, 3.4, 2.6]),
+             [3.8, 6.8, 3.4, 3.4]),
             ("suggestions", "suggestions", "Suggestions formulées par le CB",
-             ["Catégorie", "Suggestions formulées", "Appréciation du Chargé d'Études"], [4.2, 10.6, 2.6])):
+             ["Catégorie", "Suggestions formulées", "Appréciation du Chargé d'Études"], [3.8, 9.6, 4.0])):
         p = doc.add_paragraph()
         p.paragraph_format.keep_with_next = True
         p.paragraph_format.space_before = Pt(6)
@@ -455,9 +510,8 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
                 pages = sorted({e.page for e in items if e.page})
                 _ecrire(cells[2], (items[0].rubrique + (f" (p. {', '.join(map(str, pages))})" if pages else "")) if items else "",
                         taille=8.5)
-            if items:
-                _ecrire(cells[-1], appreciation, centre=True, gras=True, taille=8.5)
-                _ombrer(cells[-1], FOND_STATUT.get(appreciation, "FFFFFF"))
+            if items:  # critères de la fiche d'analyse, à cocher par le Chargé d'Études
+                _cases(cells[-1], [(c, False) for c in CRITERES_DS[cle]], vertical=True, taille=8, centre=False)
         n = len(elements)
         _paragraphes(doc, (f"{n} difficulté(s) extraite(s) du rapport. " + ("Vérifier le classement par catégorie et apprécier leur pertinence." if n else
                            "Aucune difficulté n'a été extraite : vérifier la partie « Difficultés et suggestions »."))
@@ -470,7 +524,16 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
                                       a.get("appreciation_generale")))
     _paragraphes(doc, aerer(appreciation_generale(res)))
     _titre_section(doc, libelle_ligne(None, "Suite à donner", a.get("suite")))
-    _paragraphes(doc, suite_a_donner(res), gras=True)
+    suite = suite_a_donner(res)
+    a_reviser = "retourné" in suite
+    for libelle, cochee in (("Rapport validé", not a_reviser), ("Rapport à réviser (délai de révision : 2 semaines)", a_reviser)):
+        p = doc.add_paragraph()
+        p.paragraph_format.space_after = Pt(2)
+        p.paragraph_format.keep_with_next = True
+        _symbole(p, cochee, 12)
+        r = p.add_run(" " + libelle)
+        r.bold = cochee
+    _paragraphes(doc, suite, avant=4)
 
 
 # ------------------------------------------------------------------ grille vierge d'un modèle importé
@@ -484,8 +547,8 @@ RE_DEBUT_GRILLE = re.compile(
     r"controleur budgetaire\s*:|nom du controleur|periode\b|date de (reception|transmission)|"
     r"charge d.?etudes\s*:|criteres\b|rubriques\b)")
 RE_GRILLE_TABLEAU = re.compile(r"conforme|fiabilit|\bfiable|coheren|preciser|criteres|appreciation")
-RE_SIGNATURE = re.compile(r"charge d.?etudes|sous.?directeur|\bdirecteur\b|\bvisa\b|signature|\bfait a\b|"
-                          r"abidjan,? le|nom et prenoms|cachet")
+RE_SIGNATURE = re.compile(r"^(le |la |l')?(charge d.?etudes|sous.?directeur|directeur|visa|signature|fait a\b|"
+                          r"abidjan|nom et prenoms|cachet)")
 
 
 def _texte_brut(e) -> str:
@@ -508,8 +571,14 @@ def _debut_grille(e) -> bool:
 
 
 def _signature(e) -> bool:
+    """Mention de signature (« Le Chargé d'Études », « Visa du Directeur », « Abidjan, le … ») : paragraphe court qui
+    commence par elle, ou tableau de signatures ; pas un titre de la grille qui la cite."""
+    if e.tag == qn("w:tbl"):
+        texte = normaliser(_texte_brut(e))
+        cellules = [normaliser(_texte_brut(tc)) for tc in e.iter(qn("w:tc"))]
+        return any(RE_SIGNATURE.match(c) for c in cellules) and not RE_GRILLE_TABLEAU.search(texte)
     texte = normaliser(_texte_brut(e))
-    return bool(RE_SIGNATURE.search(texte)) and not (e.tag == qn("w:tbl") and RE_GRILLE_TABLEAU.search(texte))
+    return len(texte) <= 80 and RE_SIGNATURE.match(texte) is not None
 
 
 def _retirer_grille_vierge(doc):

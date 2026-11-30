@@ -1187,29 +1187,38 @@ def test_fichier_analyse_word(res_anomalies_ref, tmp_path, monkeypatch):
     assert suite_a_donner(res) in textes and not any("{{" in t for t in textes)
     assert len(d.tables) == 6  # identification, délai, forme, fond, difficultés, suggestions
     ident, delai, forme, fond = d.tables[:4]
-    assert ident.rows[0].cells[1].text == res.infos.epn and delai.rows[1].cells[4].text == res.appreciation_delai
-    # cases à cocher : une seule case cochée (☑) par ligne, dans la colonne du statut
-    entetes_forme = [c.text for c in forme.rows[0].cells]
-    assert entetes_forme == ["Critères", "Conforme", "Non conforme", "Sans objet", "Préciser"]
+    assert ident.rows[0].cells[1].text == res.infos.epn
+    # cases à cocher, comme dans la fiche d'analyse : « ☑ Oui ☐ Non », « ☐ Délai respecté ☐ Hors délai »…
+    import re as _re
 
-    def coche(ligne, colonnes, entetes):
-        assert all(ligne.cells[i].text in ("☑", "☐") for i in colonnes)
-        return [entetes[i] for i in colonnes if ligne.cells[i].text == "☑"]
+    def cochees(cellule):
+        assert "☑" in cellule.text or "☐" in cellule.text, cellule.text
+        return [m.group(1).strip() for m in _re.finditer(r"☑ ([^☑☐\n]+)", cellule.text)]
 
+    assert "Délai respecté" in delai.rows[1].cells[4].text and "Hors délai" in delai.rows[1].cells[4].text
+    assert cochees(delai.rows[1].cells[4]) == ([] if res.ecart_jours is None else
+                                               ["Délai respecté"] if res.ecart_jours <= 0 else ["Hors délai"])
+    assert [c.text for c in forme.rows[0].cells] == ["Critères", "Conforme / Non conforme", "Préciser"]
     lignes_forme = {r.cells[0].text: r for r in forme.rows[1:]}
     statuts = {l.code: l.statut for l in res.forme}
-    assert statuts["global_forme"] in ("Conforme", "Non conforme")
-    assert coche(lignes_forme["Présence de toutes les parties et sous-parties obligatoires du rapport"], (1, 2, 3),
-                 entetes_forme) == [statuts["global_forme"]]
-    assert coche(lignes_forme["Analyse des ratios de gestion"], (1, 2, 3), entetes_forme) == [statuts["ratios"]]
-    assert not any(r.cells[1].text not in ("☑", "☐") for r in forme.rows[1:])  # plus de mention « Conforme » écrite
-    entetes = [c.text for c in fond.rows[0].cells]
-    assert entetes[1:5] == ["Fiable", "Non fiable", "Cohérent", "Incohérent"]
-    for r, l in zip(fond.rows[1:], sorted((x for x in res.fond if canevas_plan.fond.get(x.code)),
-                                         key=lambda x: canevas_plan.fond[x.code])):
-        assert coche(r, (1, 2), entetes) == ([l.fiabilite] if l.fiabilite in ("Fiable", "Non fiable") else [])
-        assert coche(r, (3, 4), entetes) == ([l.coherence] if l.coherence in ("Cohérent", "Incohérent") else [])
-    lib_fond = [r.cells[0].text for r in fond.rows[1:]]
+    oui_non = {"Conforme": ["Oui"], "Non conforme": ["Non"]}
+    assert statuts["global_forme"] in oui_non
+    assert cochees(lignes_forme["Présence de toutes les parties et sous-parties obligatoires du rapport"].cells[1]) \
+        == oui_non[statuts["global_forme"]]
+    assert cochees(lignes_forme["Analyse des ratios de gestion"].cells[1]) == oui_non[statuts["ratios"]]
+    assert all(r.cells[1].text == "Sans objet" or "☐" in r.cells[1].text for r in forme.rows[1:])
+    # fond : « Appréciation du Chargé d'Études » sur deux colonnes (Fiabilité, Cohérence)
+    assert fond.rows[0].cells[1].text == "Appréciation du Chargé d'Études" and fond.rows[0].cells[2].text == fond.rows[0].cells[1].text
+    assert [fond.rows[1].cells[i].text for i in (1, 2)] == ["Fiabilité", "Cohérence"]
+    plan_fond = sorted((x for x in res.fond if canevas_plan.fond.get(x.code)), key=lambda x: canevas_plan.fond[x.code])
+    for r, l in zip(fond.rows[2:], plan_fond):
+        for cellule, valeur, oui, non in ((r.cells[1], l.fiabilite, "Fiable", "Non fiable"), (r.cells[2], l.coherence, "Cohérent", "Incohérent")):
+            if cellule.text != "Sans objet":
+                assert cochees(cellule) == (["Oui"] if valeur == oui else ["Non"] if valeur == non else [])
+    # suite à donner : ☐ Rapport validé / ☑ Rapport à réviser
+    suite = [t for t in textes if "Rapport validé" in t or "Rapport à réviser" in t]
+    assert len(suite) == 2 and ("☑ Rapport à réviser" in suite[1]) == ("retourné" in suite_a_donner(res))
+    lib_fond = [r.cells[0].text for r in fond.rows[2:]]
     assert "COGES / Organes de supervision (Conseil de gestion)" in lib_fond and "Comité de trésorerie" in lib_fond
     assert "Contrôle de trésorerie" not in lib_fond  # libellé erroné de la grille de la DCB corrigé
     assert res.infos.epn in d.sections[0].footer.paragraphs[0].text
@@ -1266,9 +1275,12 @@ def test_modele_word_fiche_vierge(res_conforme_ref, tmp_path, monkeypatch):
     for c, t in zip(forme.rows[0].cells, ("Critères", "Conforme", "Non conforme", "Préciser")):
         c.text = t
     forme.rows[1].cells[0].text = "Introduction"
-    m.add_paragraph("V. APPRÉCIATION GÉNÉRALE")
+    m.add_paragraph("V. APPRÉCIATION GÉNÉRALE DU CHARGÉ D'ÉTUDES SUR LE RAPPORT")
+    m.add_paragraph("(le Chargé d’Etudes porte une appréciation globale sur le rapport)")
     m.add_paragraph("……………………………………………")
-    m.add_paragraph("Suite à donner : ……………")
+    m.add_paragraph("Suite à donner")
+    m.add_paragraph("☐ Rapport validé")
+    m.add_paragraph("☐ Rapport à réviser (délai de révision : 2 semaines)")
     m.add_paragraph("")
     m.add_paragraph("Le Chargé d'Études")
     m.add_paragraph("{{CHARGE_ETUDES}}")
@@ -1286,6 +1298,9 @@ def test_modele_word_fiche_vierge(res_conforme_ref, tmp_path, monkeypatch):
         assert textes.count("I. DELAI DE TRANSMISSION") == 1 and "I. DÉLAI DE TRANSMISSION" not in textes
         assert sum(1 for t in d.tables if t.rows[0].cells[0].text == "Critères") == 1
         assert textes[-2] == "Le Chargé d'Études" and textes.index("Suite à donner") < len(textes) - 2
+        # la fin de la fiche vierge (titre citant le Chargé d'Études, cases vides de la suite à donner) est retirée
+        assert "V. APPRÉCIATION GÉNÉRALE DU CHARGÉ D'ÉTUDES SUR LE RAPPORT" not in textes
+        assert sum(1 for t in textes if "Rapport validé" in t) == 1 and not any(t.startswith("(le Chargé") for t in textes)
     finally:
         modele.reinitialiser_word()
 
