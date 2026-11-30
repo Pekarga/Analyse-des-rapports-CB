@@ -1166,7 +1166,9 @@ def test_fichier_analyse_word(res_anomalies_ref, tmp_path, monkeypatch):
     from docx import Document
     from analyse_cb.excel import suite_a_donner
     from analyse_cb.word import rediger_word
+    from analyse_cb import canevas
     res = res_anomalies_ref
+    canevas_plan = canevas.plan()
     f = rediger_word(res, tmp_path / "analyse.docx", institution={"ligne1": "Ministère des Finances et du Budget"})
     d = Document(f)
     textes = [p.text for p in d.paragraphs]
@@ -1178,10 +1180,27 @@ def test_fichier_analyse_word(res_anomalies_ref, tmp_path, monkeypatch):
     assert len(d.tables) == 6  # identification, délai, forme, fond, difficultés, suggestions
     ident, delai, forme, fond = d.tables[:4]
     assert ident.rows[0].cells[1].text == res.infos.epn and delai.rows[1].cells[4].text == res.appreciation_delai
-    lignes_forme = {r.cells[0].text: r.cells[1].text for r in forme.rows[1:]}
+    # cases à cocher : une seule case cochée (☑) par ligne, dans la colonne du statut
+    entetes_forme = [c.text for c in forme.rows[0].cells]
+    assert entetes_forme == ["Critères", "Conforme", "Non conforme", "Sans objet", "Préciser"]
+
+    def coche(ligne, colonnes, entetes):
+        assert all(ligne.cells[i].text in ("☑", "☐") for i in colonnes)
+        return [entetes[i] for i in colonnes if ligne.cells[i].text == "☑"]
+
+    lignes_forme = {r.cells[0].text: r for r in forme.rows[1:]}
     statuts = {l.code: l.statut for l in res.forme}
-    assert lignes_forme["Présence de toutes les parties et sous-parties obligatoires du rapport"] == statuts["global_forme"]
-    assert lignes_forme["Analyse des ratios de gestion"] == statuts["ratios"]
+    assert statuts["global_forme"] in ("Conforme", "Non conforme")
+    assert coche(lignes_forme["Présence de toutes les parties et sous-parties obligatoires du rapport"], (1, 2, 3),
+                 entetes_forme) == [statuts["global_forme"]]
+    assert coche(lignes_forme["Analyse des ratios de gestion"], (1, 2, 3), entetes_forme) == [statuts["ratios"]]
+    assert not any(r.cells[1].text not in ("☑", "☐") for r in forme.rows[1:])  # plus de mention « Conforme » écrite
+    entetes = [c.text for c in fond.rows[0].cells]
+    assert entetes[1:5] == ["Fiable", "Non fiable", "Cohérent", "Incohérent"]
+    for r, l in zip(fond.rows[1:], sorted((x for x in res.fond if canevas_plan.fond.get(x.code)),
+                                         key=lambda x: canevas_plan.fond[x.code])):
+        assert coche(r, (1, 2), entetes) == ([l.fiabilite] if l.fiabilite in ("Fiable", "Non fiable") else [])
+        assert coche(r, (3, 4), entetes) == ([l.coherence] if l.coherence in ("Cohérent", "Incohérent") else [])
     lib_fond = [r.cells[0].text for r in fond.rows[1:]]
     assert "COGES / Organes de supervision (Conseil de gestion)" in lib_fond and "Comité de trésorerie" in lib_fond
     assert "Contrôle de trésorerie" not in lib_fond  # libellé erroné de la grille de la DCB corrigé
@@ -1216,6 +1235,51 @@ def test_modele_word_personnalise(res_conforme_ref, tmp_path, monkeypatch):
     finally:
         modele.reinitialiser_word()
     assert not modele.info_word()["personnalise"]
+
+
+def test_modele_word_fiche_vierge(res_conforme_ref, tmp_path, monkeypatch):
+    """Modèle Word sans {{ANALYSE}} (fiche d'analyse vierge) : la grille vierge est remplacée par la grille
+    renseignée ; l'en-tête, le titre et la signature du modèle sont conservés."""
+    _profil_temporaire(monkeypatch, tmp_path)
+    from docx import Document
+    from analyse_cb import modele
+    from analyse_cb.word import rediger_word
+    m = Document()
+    entete = m.add_table(rows=1, cols=2)
+    entete.rows[0].cells[0].text = "MINISTÈRE DES FINANCES ET DU BUDGET\nDirection du Contrôle Budgétaire"
+    entete.rows[0].cells[1].text = "RÉPUBLIQUE DE CÔTE D'IVOIRE\nUnion – Discipline – Travail"
+    m.add_paragraph("FICHE D'ANALYSE DU RAPPORT DU CONTRÔLEUR BUDGÉTAIRE")
+    ident = m.add_table(rows=2, cols=2)
+    ident.rows[0].cells[0].text, ident.rows[1].cells[0].text = "EPN :", "Période couverte :"
+    m.add_paragraph("I. DÉLAI DE TRANSMISSION")
+    m.add_paragraph("Date de réception : ……………")
+    m.add_paragraph("II. ANALYSE DE LA FORME DU RAPPORT")
+    forme = m.add_table(rows=2, cols=4)
+    for c, t in zip(forme.rows[0].cells, ("Critères", "Conforme", "Non conforme", "Préciser")):
+        c.text = t
+    forme.rows[1].cells[0].text = "Introduction"
+    m.add_paragraph("V. APPRÉCIATION GÉNÉRALE")
+    m.add_paragraph("……………………………………………")
+    m.add_paragraph("Suite à donner : ……………")
+    m.add_paragraph("")
+    m.add_paragraph("Le Chargé d'Études")
+    m.add_paragraph("{{CHARGE_ETUDES}}")
+    m.save(tmp_path / "Fiche.docx")
+    info = modele.importer_word(tmp_path / "Fiche.docx", "Fiche.docx")
+    assert info["personnalise"] and not info["repere_analyse"]
+    try:
+        d = Document(rediger_word(res_conforme_ref, tmp_path / "analyse.docx", modele.modele_word_courant()))
+        textes = [p.text for p in d.paragraphs]
+        assert textes[0] == "FICHE D'ANALYSE DU RAPPORT DU CONTRÔLEUR BUDGÉTAIRE"  # titre du modèle conservé
+        assert d.tables[0].rows[0].cells[1].text.startswith("RÉPUBLIQUE")  # en-tête du modèle conservé
+        assert d.tables[1].rows[0].cells[1].text == res_conforme_ref.infos.epn  # identification renseignée
+        tous = " ".join("".join(e.itertext()) for e in d.element.body)
+        assert "……" not in tous and "EPN :" not in tous  # plus rien de la grille vierge
+        assert textes.count("I. DELAI DE TRANSMISSION") == 1 and "I. DÉLAI DE TRANSMISSION" not in textes
+        assert sum(1 for t in d.tables if t.rows[0].cells[0].text == "Critères") == 1
+        assert textes[-2] == "Le Chargé d'Études" and textes.index("Suite à donner") < len(textes) - 2
+    finally:
+        modele.reinitialiser_word()
 
 
 @pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice absent : conversion .doc non testable")

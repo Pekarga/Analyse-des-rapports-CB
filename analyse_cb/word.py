@@ -23,6 +23,7 @@ from docx.shared import Cm, Pt, RGBColor
 
 from .analyse import (A_APPRECIER, A_VERIFIER, COHERENT, CONFORME, FIABLE, INCOHERENT, NON_APPLICABLE,
                       NON_CONFORME, NON_FIABLE, NON_RENSEIGNE, SANS_OBJET)
+from .texte import normaliser
 
 BLEU_FONCE = "1F4E78"
 FOND_STATUT = {CONFORME: "C6EFCE", FIABLE: "C6EFCE", COHERENT: "C6EFCE", "Retenue": "C6EFCE",
@@ -71,6 +72,25 @@ def _ecrire(cellule, texte, gras: bool = False, taille: float = 9, centre: bool 
             r.font.color.rgb = RGBColor.from_string(couleur)
 
 
+COCHEE, VIDE = "\u2611", "\u2610"  # ☑ ☐
+
+
+def _case(cellule, cochee: bool, couleur: str | None = None) -> None:
+    """Case à cocher (☑ cochée, ☐ vide), centrée ; la case cochée est légèrement colorée."""
+    cellule.text = ""
+    p = cellule.paragraphs[0]
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_after = Pt(0)
+    r = p.add_run(COCHEE if cochee else VIDE)
+    r.font.size = Pt(13)
+    r.font.name = "Segoe UI Symbol"
+    r._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "Segoe UI Symbol")
+    if cochee:
+        r.bold = True
+        if couleur:
+            _ombrer(cellule, couleur)
+
+
 def _bordures(table) -> None:
     try:
         table.style = "Table Grid"
@@ -113,13 +133,27 @@ def _tableau(doc, entetes: list[str], largeurs: list[float]):
     for c, (titre, l) in enumerate(zip(entetes, largeurs)):
         cell = t.rows[0].cells[c]
         cell.width = Cm(l)
-        _ecrire(cell, titre, gras=True, taille=9, centre=True, couleur="FFFFFF")
+        etroite = l < 2.5  # colonnes des cases à cocher : marges réduites pour que l'intitulé tienne sans coupure
+        _ecrire(cell, titre, gras=True, taille=7.5 if etroite else 9, centre=True, couleur="FFFFFF")
         _ombrer(cell, BLEU_FONCE)
+        if etroite:
+            _marges(cell, 0.05)
     trPr = t.rows[0]._tr.get_or_add_trPr()
     repete = OxmlElement("w:tblHeader")  # en-tête répété sur chaque page
     repete.set(qn("w:val"), "true")
     trPr.append(repete)
     return t
+
+
+def _marges(cellule, cm: float) -> None:
+    tcPr = cellule._tc.get_or_add_tcPr()
+    marges = OxmlElement("w:tcMar")
+    for cote in ("left", "right"):
+        e = OxmlElement(f"w:{cote}")
+        e.set(qn("w:w"), str(int(Cm(cm).twips)))
+        e.set(qn("w:type"), "dxa")
+        marges.append(e)
+    tcPr.append(marges)
 
 
 def _ligne(t, valeurs: list, largeurs: list[float]):
@@ -296,7 +330,6 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
     def libelle_ligne(code, defaut, ligne=None):
         t = lib.get(ligne) if ligne else None
         if t and code in CORRECTIONS:
-            from .texte import normaliser
             attendu, correct = CORRECTIONS[code]
             if normaliser(t).strip(" -").startswith(attendu):
                 return correct
@@ -348,8 +381,8 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
 
     # ---- II. forme
     _titre_section(doc, libelle_ligne(None, "II. ANALYSE DE LA FORME DU RAPPORT", a.get("forme")))
-    largeurs = [6.2, 2.9, 8.3]
-    t = _tableau(doc, ["Critères", "Conforme / Non conforme", "Préciser"], largeurs)
+    largeurs = [5.5, 1.6, 1.6, 1.6, 7.1]
+    t = _tableau(doc, ["Critères", "Conforme", "Non conforme", "Sans objet", "Préciser"], largeurs)
     from .canevas import PAR_CODE
     for l in _ordre_forme(res, plan):
         ligne = plan.forme.get(l.code)
@@ -359,16 +392,20 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
         texte = libelle_ligne(l.code, l.libelle, ligne).lstrip("- ").strip()
         cells = _ligne(t, [], largeurs)
         _ecrire(cells[0], texte, gras=not sous, retrait=0.35 if sous else 0)
-        _ecrire(cells[1], l.statut, centre=True, gras=True)
-        _ombrer(cells[1], FOND_STATUT.get(l.statut, "FFFFFF"))
-        _ecrire(cells[2], l.redige or l.precision, taille=8.5)
+        for c, statut in ((cells[1], CONFORME), (cells[2], NON_CONFORME), (cells[3], NON_APPLICABLE)):
+            _case(c, l.statut == statut, FOND_STATUT.get(statut))
+        precision = l.redige or l.precision
+        if l.statut not in (CONFORME, NON_CONFORME, NON_APPLICABLE):  # « À vérifier » : aucune case cochée
+            precision = f"{l.statut} : {precision}"
+        _ecrire(cells[4], precision, taille=8.5)
     _titre_section(doc, libelle_ligne(None, "Appréciation générale de la forme du rapport", a.get("appreciation_forme")))
     _paragraphes(doc, aerer(appreciation_forme(res)))
 
     # ---- III. fond
     _titre_section(doc, libelle_ligne(None, "III. ANALYSE DU FOND DU RAPPORT", a.get("fond")))
-    largeurs = [5.2, 2.3, 2.3, 7.6]
-    t = _tableau(doc, ["Rubriques (parties et sous-parties)", "Fiabilité", "Cohérence", "Commentaires"], largeurs)
+    largeurs = [4.5, 1.6, 1.6, 1.6, 1.6, 6.5]
+    t = _tableau(doc, ["Rubriques (parties et sous-parties)", "Fiable", "Non fiable", "Cohérent", "Incohérent",
+                       "Commentaires"], largeurs)
     for l in sorted((x for x in res.fond if plan.fond.get(x.code)), key=lambda x: plan.fond[x.code]):
         ligne = plan.fond[l.code]
         rub = PAR_CODE.get(l.code)
@@ -376,10 +413,15 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
         cells = _ligne(t, [], largeurs)
         _ecrire(cells[0], libelle_ligne(l.code, l.libelle, ligne).lstrip("- ").strip(), gras=not sous,
                 retrait=0.35 if sous else 0)
-        for c, v in ((cells[1], l.fiabilite), (cells[2], l.coherence)):
-            _ecrire(c, v, centre=True, gras=True, taille=8.5)
-            _ombrer(c, FOND_STATUT.get(v, "FFFFFF"))
-        _ecrire(cells[3], l.redige or l.commentaire, taille=8.5)
+        for c, valeur, attendue in ((cells[1], l.fiabilite, FIABLE), (cells[2], l.fiabilite, NON_FIABLE),
+                                    (cells[3], l.coherence, COHERENT), (cells[4], l.coherence, INCOHERENT)):
+            _case(c, valeur == attendue, FOND_STATUT.get(attendue))
+        commentaire = l.redige or l.commentaire
+        # Non renseigné, sans objet, à apprécier : aucune case cochée, la mention précède le commentaire
+        mentions = sorted({v for v in (l.fiabilite, l.coherence) if v not in (FIABLE, NON_FIABLE, COHERENT, INCOHERENT)})
+        if mentions and not commentaire.lower().startswith(tuple(m.lower() for m in mentions)):
+            commentaire = f"{' / '.join(mentions)} : {commentaire}"
+        _ecrire(cells[5], commentaire, taille=8.5)
     titre_fond = libelle_ligne(None, "Appréciation générale du fond du rapport", a.get("appreciation_fond"))
     _titre_section(doc, titre_fond.replace("de la forme", "du fond"))
     _paragraphes(doc, aerer(appreciation_fond(res)))
@@ -431,6 +473,69 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
     _paragraphes(doc, suite_a_donner(res), gras=True)
 
 
+# ------------------------------------------------------------------ grille vierge d'un modèle importé
+# Un modèle Word sans repère {{ANALYSE}} est le plus souvent la fiche d'analyse vierge elle-même : sa grille (de
+# l'identification du rapport à la suite à donner) est remplacée par la grille renseignée ; ce qui la précède
+# (en-tête, titre) et la signature qui la suit sont conservés.
+RE_NUM_TITRE = re.compile(r"^\s*([ivx]{1,5}|\d{1,2}|[a-h])\s*[.\-)]\s*")
+RE_DEBUT_GRILLE = re.compile(
+    r"^(identification|delai|analyse (de la |du )?(forme|fond)|forme du rapport|fond du rapport|epn\b|"
+    r"etablissement\b|nom de l.?(epn|etablissement)|denomination|intitule de l.?(epn|etablissement)|"
+    r"controleur budgetaire\s*:|nom du controleur|periode\b|date de (reception|transmission)|"
+    r"charge d.?etudes\s*:|criteres\b|rubriques\b)")
+RE_GRILLE_TABLEAU = re.compile(r"conforme|fiabilit|\bfiable|coheren|preciser|criteres|appreciation")
+RE_SIGNATURE = re.compile(r"charge d.?etudes|sous.?directeur|\bdirecteur\b|\bvisa\b|signature|\bfait a\b|"
+                          r"abidjan,? le|nom et prenoms|cachet")
+
+
+def _texte_brut(e) -> str:
+    return "".join(t.text or "" for t in e.iter(qn("w:t")))
+
+
+def _debut_grille(e) -> bool:
+    if e.tag == qn("w:tbl"):
+        texte = normaliser(_texte_brut(e))
+        if RE_GRILLE_TABLEAU.search(texte):
+            return True
+        premieres = [normaliser(_texte_brut(tc)) for tr in e.iter(qn("w:tr")) for tc in tr.findall(qn("w:tc"))[:1]]
+        return any(RE_DEBUT_GRILLE.match(RE_NUM_TITRE.sub("", c, count=1)) for c in premieres if c)
+    brut = _texte_brut(e)
+    if "{{" in brut:  # texte personnalisé avec des champs : conservé
+        return False
+    texte = normaliser(brut)
+    return bool(texte) and (re.match(r"^i\s*[.\-)]\s", texte) is not None
+                            or RE_DEBUT_GRILLE.match(RE_NUM_TITRE.sub("", texte, count=1)) is not None)
+
+
+def _signature(e) -> bool:
+    texte = normaliser(_texte_brut(e))
+    return bool(RE_SIGNATURE.search(texte)) and not (e.tag == qn("w:tbl") and RE_GRILLE_TABLEAU.search(texte))
+
+
+def _retirer_grille_vierge(doc):
+    """Retire la grille vierge du modèle. Renvoie (retirée ?, élément devant lequel placer la grille renseignée)."""
+    corps = doc.element.body
+    elements = [e for e in corps if e.tag in (qn("w:p"), qn("w:tbl"), qn("w:sdt"))]
+    debut = next((i for i, e in enumerate(elements) if _debut_grille(e)), None)
+    if debut is None:
+        return False, None
+    fin = len(elements)  # signature : derniers paragraphes (ou tableau de signatures) après la grille
+    i = len(elements) - 1
+    while i > debut and (elements[i].tag == qn("w:p") or _signature(elements[i])):
+        if _signature(elements[i]):
+            fin = i
+        i -= 1
+    for e in elements[debut:fin]:
+        ppr = e.find(qn("w:pPr"))
+        if ppr is not None and ppr.find(qn("w:sectPr")) is not None:  # saut de section : conservé, vidé
+            for enfant in list(e):
+                if enfant is not ppr:
+                    e.remove(enfant)
+        else:
+            corps.remove(e)
+    return True, (elements[fin] if fin < len(elements) else None)
+
+
 def rediger_word(res, sortie: str | Path, modele_word: Path | None = None, institution: dict | None = None,
                  logo: Path | None = None) -> Path:
     """Fichier d'analyse Word d'un rapport analysé."""
@@ -442,6 +547,10 @@ def rediger_word(res, sortie: str | Path, modele_word: Path | None = None, insti
     paragraphes = list(_paragraphes_document(doc))
     repere = next((p for p in paragraphes if re.search(r"\{\{\s*ANALYSE\s*\}\}", p.text)), None)
     corps = doc.element.body
+    suivant = None  # modèle sans {{ANALYSE}} : la grille renseignée prend la place de la grille vierge du modèle
+    if modele_word and repere is None:
+        _, suivant = _retirer_grille_vierge(doc)
+        paragraphes = list(_paragraphes_document(doc))
     avant = set(id(e) for e in corps)
     # identification du rapport dans la grille, sauf si le modèle importé affiche déjà {{EPN}} lui-même
     champ_epn = any(re.search(r"\{\{\s*EPN\s*\}\}", p.text) for p in paragraphes)
@@ -451,6 +560,9 @@ def rediger_word(res, sortie: str | Path, modele_word: Path | None = None, insti
         for e in nouveaux:
             repere._p.addprevious(e)
         corps.remove(repere._p)
+    elif suivant is not None:
+        for e in nouveaux:
+            suivant.addprevious(e)
     for p in _paragraphes_document(doc):
         _remplacer(p, valeurs)
     sortie = Path(sortie)

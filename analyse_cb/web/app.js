@@ -1667,7 +1667,7 @@ async function pageModele(donnees) {
         <p style="margin:0 0 6px"><b>${esc(w.nom)}</b> ${pastille(w.personnalise)}</p>${importe(w.importe_le)}
         <p class="aide" style="margin:0 0 10px">${w.personnalise
           ? (w.champs.length ? `Champs trouvés dans le modèle : ${w.champs.map(c => `<code>{{${esc(c)}}}</code>`).join(" ")}. ` : "Aucun champ {{…}} dans ce modèle. ")
-            + (w.repere_analyse ? "La grille d'analyse est insérée à l'emplacement de <code>{{ANALYSE}}</code>." : "La grille d'analyse est ajoutée à la fin du document (placez <code>{{ANALYSE}}</code> pour choisir son emplacement).")
+            + (w.repere_analyse ? "La grille d'analyse est insérée à l'emplacement de <code>{{ANALYSE}}</code>." : "Sans repère <code>{{ANALYSE}}</code>, la grille vierge du modèle (de l'identification du rapport à la suite à donner) est remplacée par la grille renseignée ; l'en-tête, le titre et la signature du modèle sont conservés.")
           : "Le fichier Word porte l'en-tête de l'institution (Paramètres, onglet Général), le titre du modèle Excel, la grille d'analyse et un bloc de signature. Exportez-le pour le personnaliser."}</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="bouton" data-exporter="word">${icone("export")}Exporter le modèle Word</button>
           ${w.personnalise ? `<button class="bouton danger" data-retablir="word">${icone("actualiser")}Revenir au modèle Word par défaut</button>` : ""}</div>
