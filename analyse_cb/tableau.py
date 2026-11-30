@@ -1,7 +1,8 @@
 """Indicateurs du tableau de bord, calculés à partir de l'historique des analyses.
 
 Le taux d'exécution d'un EPN (ordonnancements / crédits actuels) est apprécié au regard du taux attendu à la fin
-de la période (25 % au 1er trimestre, 50 % au 30 juin, 75 % au 3e trimestre, 100 % en fin d'exercice) :
+de la période (par défaut 25 % au 1er trimestre, 50 % au 30 juin, 75 % au 3e trimestre, 100 % en fin d'exercice ;
+modifiables dans les Paramètres, section « Exécution budgétaire ») :
 - « Dépassement » si l'exécution dépasse les crédits ;
 - « Sous-exécution » si le taux est inférieur au taux attendu de plus de `seuil_sous_execution` points ;
 - « À surveiller » si l'écart dépasse `seuil_vigilance` points ;
@@ -16,7 +17,19 @@ from .controles import DEFAUT_DELAIS, jour_mois
 from .historique import NATURES, epn_du, epns, libelle_periode, lister, periodes
 from .texte import montant_fcfa
 
-TAUX_ATTENDU = {1: 25.0, 2: 50.0, 3: 75.0, 4: 100.0, 5: 100.0}
+TAUX_ATTENDU = {1: 25.0, 2: 50.0, 3: 75.0, 4: 100.0, 5: 100.0}  # valeurs par défaut
+CLES_TAUX_ATTENDU = {1: "taux_attendu_t1", 2: "taux_attendu_t2", 3: "taux_attendu_t3", 4: "taux_attendu_t4",
+                     5: "taux_attendu_annuel"}
+
+
+def taux_attendu(rang: int, parametres: dict | None = None) -> float:
+    """Taux d'exécution attendu à la fin de la période (Paramètres, sinon valeur par défaut)."""
+    defaut = TAUX_ATTENDU.get(rang, 100.0)
+    e = (parametres or {}).get("execution", {})
+    try:
+        return float(e.get(CLES_TAUX_ATTENDU.get(rang, ""), defaut))
+    except (TypeError, ValueError):
+        return defaut
 
 
 def _seuils(parametres: dict) -> tuple[float, float]:
@@ -28,7 +41,7 @@ def statut_execution(taux: float | None, rang: int, parametres: dict) -> tuple[s
     if taux is None:
         return "Non renseigné", "gris"
     vigilance, sous = _seuils(parametres)
-    attendu = TAUX_ATTENDU.get(rang, 100.0)
+    attendu = taux_attendu(rang, parametres)
     if taux > 100.05:
         return "Dépassement", "rouge"
     if taux < attendu - sous:
@@ -40,7 +53,7 @@ def statut_execution(taux: float | None, rang: int, parametres: dict) -> tuple[s
 
 def objectif(rang: int, parametres: dict) -> float:
     vigilance, _ = _seuils(parametres)
-    return max(0.0, TAUX_ATTENDU.get(rang, 100.0) - vigilance)
+    return max(0.0, taux_attendu(rang, parametres) - vigilance)
 
 
 def _nom_court(r: dict) -> str:
@@ -224,7 +237,7 @@ def tableau_de_bord(periode_cle: str | None, parametres: dict, epn: str | None =
         "difficultes": difficultes_periode(records),
         "ministeres": lignes_ministeres(lignes, p["rang"], parametres),
         "graphiques": graphiques, "alertes": alertes, "synthese": synthese, "objectif": obj,
-        "attendu": TAUX_ATTENDU.get(p["rang"], 100.0),
+        "attendu": taux_attendu(p["rang"], parametres),
         "badge": sum(1 for a in alertes if a["niveau"] in ("critique", "attention")),
         "suivi": suivi_rapports(p, records, epn),
         "rapports": {
@@ -460,7 +473,7 @@ def _colonne(code: str, rang: int, annee: int, nom: str, recs: list[dict], param
     col.update({
         "ids": [r["id"] for r in recs], "nb": len(recs),
         "credits": t["credits"], "engagements": _somme(l["engagements"] for l in lignes), "execution": t["execution"],
-        "taux": t["taux"], "attendu": TAUX_ATTENDU.get(rang, 100.0), "statut": statut, "couleur": couleur,
+        "taux": t["taux"], "attendu": taux_attendu(rang, parametres), "statut": statut, "couleur": couleur,
         "recettes_prevues": rp, "recettes_realisees": rr, "taux_recouvrement": rr / rp * 100 if rp and rr is not None else None,
         "categories": categories, **_recettes_par_nature(recs),
         "ratios": {x["code"]: x["valeur"] for x in ratios.agreger(recs)},

@@ -1578,7 +1578,13 @@ async function pageParametres() {
         ${c("appreciation", "tres_bien", "« Très satisfaisant » à partir de (%)", "", "number")}${c("appreciation", "bien", "« Satisfaisant » à partir de (%)", "", "number")}${c("appreciation", "passable", "« Passable » à partir de (%)", "", "number")}
         ${c("appreciation", "retour_cb_si_score_forme_inferieur_a", "Retour au CB si forme inférieure à (%)", "", "number")}${c("appreciation", "retour_cb_si_anomalies_majeures", "Retour au CB à partir de (anomalies majeures)", "", "number")}</div></div>
       <div class="panneau section-param"><h2>${icone("comparaison")}Exécution budgétaire</h2><div class="ligne-champs">
-        ${c("execution", "seuil_vigilance", "« À surveiller » au-delà de (points)", "Écart au taux attendu (25 %, 50 %, 75 %, 100 %)", "number")}${c("execution", "seuil_sous_execution", "« Sous-exécution » au-delà de (points)", "", "number")}</div></div>
+        ${c("execution", "seuil_vigilance", "« À surveiller » au-delà de (points)", "Écart, en points, au taux attendu indiqué ci-dessous", "number")}${c("execution", "seuil_sous_execution", "« Sous-exécution » au-delà de (points)", "", "number")}</div>
+        <h3 class="sous-section-param">Taux d'exécution attendu à la fin de la période (%)</h3>
+        <div class="ligne-champs">
+        ${c("execution", "taux_attendu_t1", "1er trimestre (31 mars)", "", "number")}${c("execution", "taux_attendu_t2", "2e trimestre (30 juin)", "", "number")}
+        ${c("execution", "taux_attendu_t3", "3e trimestre (30 septembre)", "", "number")}${c("execution", "taux_attendu_t4", "4e trimestre (31 décembre)", "", "number")}
+        ${c("execution", "taux_attendu_annuel", "Rapport annuel", "", "number")}</div>
+        <p class="aide" style="margin:6px 0 0">Le statut d'exécution d'un EPN compare son taux d'exécution à ce taux attendu : « OK », « À surveiller » ou « Sous-exécution » selon l'écart, « Dépassement » au-delà de 100 %.</p></div>
       <div class="panneau section-param"><h2>${icone("fichier")}Fichiers</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="bouton" data-ouvrir="referentiel">Référentiel des EPN</button><button class="bouton" data-ouvrir="parametres">Fichier des paramètres</button><button class="bouton" data-ouvrir="dossier_parametres">Dossier des paramètres</button><button class="bouton" data-ouvrir="journal">Journal de l'application</button></div>
         <p class="aide" style="margin:10px 0 0">Lecture des documents scannés : ${etat.app && etat.app.ocr.ok ? "disponible" : "indisponible – " + esc(etat.app ? etat.app.ocr.message : "")}.<br>Historique des analyses : ${esc(p.fichiers.historique)}</p></div>

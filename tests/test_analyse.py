@@ -766,6 +766,11 @@ def test_statut_execution_selon_periode():
     assert statut_execution(50, 3, p)[0] == "Sous-exécution"
     assert statut_execution(101, 2, p)[0] == "Dépassement"
     assert statut_execution(None, 2, p)[0] == "Non renseigné"
+    # taux attendu modifié dans les Paramètres (ex. 60 % au 3e trimestre)
+    p2 = {"execution": {**p["execution"], "taux_attendu_t3": 60}}
+    assert statut_execution(50, 3, p2)[0] == "OK" and statut_execution(45, 3, p2)[0] == "À surveiller"
+    from analyse_cb.tableau import objectif, taux_attendu
+    assert taux_attendu(3, p2) == 60 and objectif(3, p2) == 50 and taux_attendu(3, {}) == 75
 
 
 def test_serveur_interface_et_api(rapports, references, tmp_path, monkeypatch):
@@ -856,6 +861,14 @@ def test_serveur_interface_et_api(rapports, references, tmp_path, monkeypatch):
         p = appel("/api/parametres", {"utilisateur": {"nom": "Test", "fonction": "Chargé d'Études"},
                                       "execution": {"seuil_vigilance": "5"}})
         assert p["execution"]["seuil_vigilance"] == 5 and appel("/api/etat")["utilisateur"]["nom"] == "Test"
+        # taux d'exécution attendus à la fin de la période : valeurs par défaut, modification, contrôle
+        assert [p["execution"][f"taux_attendu_{k}"] for k in ("t1", "t2", "t3", "t4", "annuel")] == [25, 50, 75, 100, 100]
+        p = appel("/api/parametres", {"execution": {"taux_attendu_t2": "45"}})
+        assert p["execution"]["taux_attendu_t2"] == 45 and p["execution"]["taux_attendu_t3"] == 75
+        assert appel("/api/tableau")["attendu"] == 45  # rapport du 2e trimestre 2099
+        with pytest.raises(urllib.error.HTTPError):
+            appel("/api/parametres", {"execution": {"taux_attendu_t3": "150"}})
+        appel("/api/parametres", {"execution": {"taux_attendu_t2": "50"}})
         # Paramètres : canevas des rapports et modèle du fichier d'analyse
         from analyse_cb import modele
         cv = appel("/api/canevas")

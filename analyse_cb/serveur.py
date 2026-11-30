@@ -194,7 +194,9 @@ class Application:
             "institution": {**INSTITUTION_DEFAUT, **prefs.get("institution", {})},
             "sortie": prefs.get("sortie") or str(dossier_sortie_defaut()),
             "delais": delais_effectifs(eff), "appreciation": eff.get("appreciation", {}),
-            "execution": {"seuil_vigilance": 10, "seuil_sous_execution": 20, **eff.get("execution", {})},
+            "execution": {"seuil_vigilance": 10, "seuil_sous_execution": 20,
+                          **{tableau.CLES_TAUX_ATTENDU[r]: int(v) for r, v in tableau.TAUX_ATTENDU.items()},
+                          **eff.get("execution", {})},
             "analyse": {"validation_directe": True, "format_fichier": "word_excel", **eff.get("analyse", {})},
             "fichiers": {"parametres": str(PARAMETRES_DEFAUT), "referentiel": str(REFERENTIEL_DEFAUT),
                          "historique": str(historique.chemin_base()),
@@ -212,7 +214,8 @@ class Application:
         for section, champs in (("delais", tuple(DEFAUT_DELAIS)),
                                 ("appreciation", ("tres_bien", "bien", "passable", "retour_cb_si_score_forme_inferieur_a",
                                                   "retour_cb_si_anomalies_majeures")),
-                                ("execution", ("seuil_vigilance", "seuil_sous_execution")),
+                                ("execution", ("seuil_vigilance", "seuil_sous_execution",
+                                               *tableau.CLES_TAUX_ATTENDU.values())),
                                 ("analyse", ("validation_directe", "format_fichier"))):
             for champ in champs:
                 v = (data.get(section) or {}).get(champ)
@@ -228,6 +231,8 @@ class Application:
                         raise ValueError("Format de fichier d'analyse inconnu.")
                 else:
                     v = float(str(v).replace(",", "."))
+                    if champ.startswith("taux_attendu") and not 0 < v <= 100:
+                        raise ValueError("Le taux d'exécution attendu doit être compris entre 0 et 100 %.")
                     v = int(v) if v.is_integer() else v
                 p.setdefault(section, {})[champ] = v
         enregistrer_preferences(prefs)

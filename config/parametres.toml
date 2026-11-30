@@ -28,6 +28,17 @@ delai_revision_semaines = 2
 # Texte réglementaire cité dans l'appréciation générale (« … conformément au … »), comme dans les fiches analytiques.
 regime_financier = "décret n°2021-677 du 03 novembre 2021 portant régime financier et comptable des Établissements Publics Nationaux (EPN)"
 
+[execution]
+# Statut d'exécution d'un EPN : « À surveiller » / « Sous-exécution » au-delà de ces écarts (en points)…
+seuil_vigilance = 10
+seuil_sous_execution = 20
+# … au taux d'exécution attendu à la fin de la période (%).
+taux_attendu_t1 = 25
+taux_attendu_t2 = 50
+taux_attendu_t3 = 75
+taux_attendu_t4 = 100
+taux_attendu_annuel = 100
+
 [analyse]
 # true : le fichier d'analyse est produit sous forme définitive (statuts tranchés, sans mention « à valider »).
 # false : mode brouillon (statuts « À vérifier » / « À apprécier » laissés à l'appréciation du Chargé d'Études).

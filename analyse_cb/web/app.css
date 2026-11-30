@@ -489,3 +489,6 @@ span.cite { margin-left: 4px; }
 .champs-word table { margin-top: 8px; }
 .champs-word td { padding: 4px 8px; }
 code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; background: #eef2f7; border-radius: 4px; padding: 0 4px; }
+
+/* Paramètres : intitulé d'une zone à l'intérieur d'un panneau */
+.sous-section-param { font-size: 14px; font-weight: 700; margin: 16px 0 8px; padding-top: 12px; border-top: 1px solid var(--trait); }
