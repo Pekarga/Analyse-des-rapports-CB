@@ -394,7 +394,9 @@ span.cite { margin-left: 4px; }
 #table-rapports .supprimer-analyse span { display: none; }  /* liste : icône seule, libellé en info-bulle */
 #table-rapports .supprimer-analyse { padding: 5px 8px; }
 #table-rapports th, #table-rapports td { padding-left: 6px; padding-right: 6px; }  /* la colonne « Supprimer » tient sans défilement */
-.actions-ligne { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; min-width: 182px; max-width: 260px; margin: 0 auto; }
+.actions-ligne { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; min-width: 182px; margin: 0 auto; }
+/* « Rapport » et « Supprimer » restent côte à côte, même quand les boutons passent sur deux lignes */
+.actions-ligne .paire-actions { display: inline-flex; gap: 6px; white-space: nowrap; }
 .actions-ligne .supprimer-analyse span { display: none; }  /* fiche de l'EPN : icône seule, libellé en info-bulle */
 .actions-ligne .supprimer-analyse { padding: 4px 8px; }
 .table-fiche td.texte { min-width: 200px; }
