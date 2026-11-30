@@ -21,6 +21,12 @@ passable = 50
 retour_cb_si_score_forme_inferieur_a = 75
 # … ou si le nombre d'anomalies majeures atteint ce nombre.
 retour_cb_si_anomalies_majeures = 3
+# Délai de révision (en semaines) laissé au CB lorsque le rapport lui est retourné.
+delai_revision_semaines = 2
+
+[redaction]
+# Texte réglementaire cité dans l'appréciation générale (« … conformément au … »), comme dans les fiches analytiques.
+regime_financier = "décret n°2021-677 du 03 novembre 2021 portant régime financier et comptable des Établissements Publics Nationaux (EPN)"
 
 [analyse]
 # true : le fichier d'analyse est produit sous forme définitive (statuts tranchés, sans mention « à valider »).

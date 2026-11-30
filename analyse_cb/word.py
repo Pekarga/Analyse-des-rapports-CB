@@ -236,7 +236,8 @@ def _paragraphes(doc, texte: str, gras: bool = False, taille: float = 10, avant:
         p.paragraph_format.space_after = Pt(4)
         if avant and not i:
             p.paragraph_format.space_before = Pt(avant)
-        intitule = bloc.endswith(":") and len(bloc) < 60  # « Points de satisfaction : », « Insuffisances : »
+        # « Points de satisfaction : », « Insuffisances : » (pas une phrase d'introduction : « Le CB propose … : »)
+        intitule = bloc.endswith(":") and len(bloc) < 60 and not bloc.startswith("Le CB")
         if intitule:
             p.paragraph_format.space_before = Pt(6)
             p.paragraph_format.space_after = Pt(2)
@@ -475,12 +476,14 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
         # Non renseigné, à apprécier : aucune case cochée, la mention précède le commentaire
         mentions = sorted({v for v in (l.fiabilite, l.coherence)
                            if v not in (FIABLE, NON_FIABLE, COHERENT, INCOHERENT, SANS_OBJET, NON_APPLICABLE)})
-        if mentions and not commentaire.lower().startswith(tuple(m.lower() for m in mentions)):
+        if mentions and not commentaire.lower().startswith(tuple(m.lower() for m in mentions)
+                                                            + ("point non abordé", "analyse non effectuée")):
             commentaire = f"{' / '.join(mentions)} : {commentaire}"
         _ecrire(cells[3], commentaire, taille=8.5)
     titre_fond = libelle_ligne(None, "Appréciation générale du fond du rapport", a.get("appreciation_fond"))
     _titre_section(doc, titre_fond.replace("de la forme", "du fond"))
-    _paragraphes(doc, aerer(appreciation_fond(res)))
+    # le fichier Word n'a pas d'onglets : le renvoi à l'onglet « Contrôles automatiques » du fichier Excel est retiré
+    _paragraphes(doc, aerer(appreciation_fond(res).replace(", détaillées à l'onglet « Contrôles automatiques »", "")))
 
     # ---- IV. difficultés et suggestions
     titre_ds = next((_libelle(t) for r, t in sorted(lib.items()) if re.match(r"^\s*iv\s*[.\-)]", t.lower())),

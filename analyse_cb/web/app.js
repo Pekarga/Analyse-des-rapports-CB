@@ -1456,7 +1456,9 @@ async function ouvrirRapport(id) {
   try { r = await api("/api/rapport?id=" + id); } catch (err) { toast(err.message, "erreur"); return; }
   const D = r.donnees, m = D.montants || {};
   const u = { diviseur: Math.max(m.credits || 0, m.recettes_prevues || 0) >= 1e9 ? 1e9 : 1e6, libelle: Math.max(m.credits || 0, m.recettes_prevues || 0) >= 1e9 ? "Mds FCFA" : "M FCFA" };
-  const paragraphes = (D.appreciation || "").split(/\n\s*\n/).map(p => `<p>${insecable(p)}</p>`).join("");
+  // paragraphes séparés par une ligne vide ; intitulés (« Insuffisances : ») et puces sur leur propre ligne
+  const texteHtml = t => String(t || "").split(/\n\s*\n/).filter(p => p.trim()).map(p => `<p>${p.split("\n").map(insecable).join("<br>")}</p>`).join("");
+  const paragraphes = texteHtml(D.appreciation);
   const t = document.getElementById("tiroir");
   t.innerHTML = `<button class="fermer" title="Fermer" aria-label="Fermer">×</button>
     <h2>${esc(r.epn)}</h2><div class="meta">${esc(r.periode)} · CB : ${esc(r.controleur || "non identifié")} · analysé le ${dateFr(r.date_analyse)}</div>
@@ -1470,7 +1472,7 @@ async function ouvrirRapport(id) {
       <button class="bouton" id="t-epn">${icone("accueil")}Fiche de l'EPN</button>
       <button class="bouton danger" id="t-supprimer">${icone("corbeille")}Retirer de l'historique</button></div>
     <div class="panneau"><h2>Appréciation générale</h2><div class="prose">${paragraphes || "<p>—</p>"}</div>
-      <p style="margin:6px 0 0"><b>${insecable(D.suite || "")}</b></p></div>
+      <h3 style="margin:12px 0 4px;font-size:14px">Suite à donner</h3><div class="prose">${texteHtml(D.suite) || "<p>—</p>"}</div></div>
     ${(D.alertes || []).length ? `<div class="panneau"><h2>Alertes</h2><ul class="constats">${D.alertes.map(a => `<li><span class="g ${a.niveau === "critique" ? "Majeure" : a.niveau === "attention" ? "Mineure" : "Information"}">${a.niveau === "critique" ? "Critique" : a.niveau === "attention" ? "À traiter" : "Info"}</span><span><b>${esc(a.titre)}</b> – ${esc(a.detail)}</span></li>`).join("")}</ul></div>` : ""}
     ${(D.ratios && D.ratios.liste && D.ratios.liste.length) ? `<div class="panneau"><h2>Ratios de gestion</h2>
       <table class="donnees"><thead><tr><th>Ratio</th><th>Valeur</th><th>Cité par le CB</th></tr></thead><tbody>

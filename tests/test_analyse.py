@@ -1184,7 +1184,7 @@ def test_fichier_analyse_word(res_anomalies_ref, tmp_path, monkeypatch):
     for titre in ("I. DELAI DE TRANSMISSION", "II. ANALYSE DE LA FORME DU RAPPORT", "III. ANALYSE DU FOND DU RAPPORT",
                   "Appréciation générale du fond du rapport", "Suite à donner"):
         assert titre in textes, titre
-    assert suite_a_donner(res) in textes and not any("{{" in t for t in textes)
+    assert all(ligne in textes for ligne in suite_a_donner(res).split("\n")) and not any("{{" in t for t in textes)
     assert len(d.tables) == 6  # identification, délai, forme, fond, difficultés, suggestions
     ident, delai, forme, fond = d.tables[:4]
     assert ident.rows[0].cells[1].text == res.infos.epn
@@ -1303,6 +1303,40 @@ def test_modele_word_fiche_vierge(res_conforme_ref, tmp_path, monkeypatch):
         assert sum(1 for t in textes if "Rapport validé" in t) == 1 and not any(t.startswith("(le Chargé") for t in textes)
     finally:
         modele.reinitialiser_word()
+
+
+def test_redaction_fiche_analytique(res_anomalies_ref, res_conforme_ref):
+    """Appréciations, commentaires et suite à donner rédigés à la manière des fiches analytiques de la DCB : points
+    non abordés, insuffisamment développés, analyses importantes non effectuées, difficultés et solutions du CB."""
+    from analyse_cb.excel import suite_a_donner
+    from analyse_cb.redaction import appreciation_fond, appreciation_generale, observations_fond
+    res = res_anomalies_ref
+    obs = observations_fond(res)
+    assert "ratios" in obs["analyses"]  # rubrique absente qui est une analyse
+    fond = appreciation_fond(res)
+    assert "À ce niveau, on remarque que" in fond and "Les analyses importantes non effectuées :" in fond
+    assert "• L'analyse des ratios de gestion." in fond
+    gen = appreciation_generale(res)
+    assert gen.startswith("Au premier semestre de l'année 2099, le Contrôleur Budgétaire auprès de")
+    assert "conformément au décret n°2021-677 du 03 novembre 2021 portant régime financier et comptable" in gen
+    assert "Observations relatives à la forme :" in gen and "Observations relatives au fond :" in gen
+    assert "Le canevas préconise un rapport subdivisé en" in gen
+    if res.difficultes.get("difficultes"):
+        assert "Dans sa mission de contrôle, le CB rencontre des difficultés diverses." in gen and "on dénote" in gen
+    ratios = next(l for l in res.fond if l.code == "ratios")
+    assert ratios.redige.startswith("Analyse non effectuée : la rubrique est absente du rapport")
+    suite = suite_a_donner(res)
+    assert "retourné au Contrôleur Budgétaire pour révision dans un délai de deux (02) semaines" in suite
+    assert "Il lui est demandé de :" in suite and "• effectuer les analyses importantes qui font défaut : l'analyse des ratios" in suite
+    assert suite.split("\n")[-1].startswith("Les difficultés soulevées par le CB") or not res.difficultes.get("difficultes")
+    # rapport conforme : validé, sans le mot « retourné » (qui signale le retour au CB)
+    assert "retourné" not in suite_a_donner(res_conforme_ref) and suite_a_donner(res_conforme_ref).startswith("Le rapport est validé")
+    # texte réglementaire paramétrable
+    res.parametres.setdefault("redaction", {})["regime_financier"] = "décret n°X portant régime financier"
+    try:
+        assert "conformément au décret n°X portant régime financier." in appreciation_generale(res)
+    finally:
+        res.parametres["redaction"].pop("regime_financier")
 
 
 @pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice absent : conversion .doc non testable")

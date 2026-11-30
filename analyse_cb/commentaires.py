@@ -375,22 +375,28 @@ def commentaire_fond(l, res) -> str:
     code = l.code
     s = res.structure
     if code == "global_fond":
+        from .redaction import observations_fond
         ko = [x for x in res.fond if x.code != code and x.ligne and (x.fiabilite == NON_FIABLE or x.coherence == INCOHERENT)]
-        abs_ = [x for x in res.fond if x.code != code and x.ligne and x.fiabilite == NON_RENSEIGNE]
         t = (f"{majuscule(compte(len(ko), 'rubrique présente', 'rubriques présentent', True))} des anomalies de fiabilité "
              "ou de cohérence." if ko else "Aucune rubrique ne présente d'anomalie de fiabilité ou de cohérence.")
-        if abs_:
-            t += f" {majuscule(compte(len(abs_), 'rubrique est absente ou vide', 'rubriques sont absentes ou vides', True))}."
+        obs = observations_fond(res)
+        for cle, sing, plur in (("non_abordes", "point n'est pas abordé", "points ne sont pas abordés"),
+                                ("analyses", "analyse importante n'est pas effectuée", "analyses importantes ne sont pas effectuées"),
+                                ("insuffisants", "point est insuffisamment développé", "points sont insuffisamment développés")):
+            if obs[cle]:
+                t += f" {majuscule(compte(len(obs[cle]), sing, plur, cle == 'analyses'))}."
         return t
     rub = PAR_CODE.get(code)
     if l.fiabilite == SANS_OBJET:
         return "Rubrique propre au rapport annuel." if rub and rub.annuel_seulement and not res.periode.annuel \
             else "Sans objet pour cet établissement."
     det = s.detections.get(code)
-    if l.fiabilite == NON_RENSEIGNE:
+    if l.fiabilite == NON_RENSEIGNE:  # vocabulaire des fiches analytiques de la DCB
+        from .redaction import ANALYSES
+        nature = "Analyse non effectuée" if code in ANALYSES else "Point non abordé"
         if det and det.mode == "titre" and det.nb_mots == 0:
-            return "Le titre figure, mais la rubrique est vide : son contenu ne peut être apprécié."
-        return "Rubrique absente : son contenu ne peut être apprécié."
+            return f"{nature} : le titre figure, mais la rubrique est vide ; son contenu ne peut être apprécié."
+        return f"{nature} : la rubrique est absente du rapport ; son contenu ne peut être apprécié."
     morceaux = _points_decret(code, res)
     filles = [e for e in enfants(code) if e.code in {x.code for x in res.fond}]
     if filles:  # ligne de regroupement : synthèse des sous-rubriques
@@ -430,7 +436,7 @@ def commentaire_fond(l, res) -> str:
         if ex:
             morceaux.append(f"Le CB y indique : « {ex} »")
     if det and det.trouvee and rub and det.nb_mots < rub.mots_min:
-        morceaux.append("Développement très succinct.")
+        morceaux.append("Point insuffisamment développé : à approfondir.")
     return " ".join(phrase(m) for m in morceaux if m)
 
 

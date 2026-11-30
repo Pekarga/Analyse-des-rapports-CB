@@ -283,6 +283,7 @@ def remplir_modele(res: ResultatAnalyse, sortie: str | Path, modele: str | Path 
     _ajuster_texte(ws, debut_v, projet, derniere=fin_v)
     suite = aerer(suite_a_donner(res))
     _ecrire_long(ws, a["suite"] + 1, suite, a["suite"] + 3)
+    _ajuster_texte(ws, a["suite"] + 1, suite, derniere=a["suite"] + 3)
     ws.print_area = f"A1:E{a['suite'] + 4}"
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.page_setup.fitToWidth = 1
@@ -296,14 +297,56 @@ def remplir_modele(res: ResultatAnalyse, sortie: str | Path, modele: str | Path 
 
 
 def suite_a_donner(res: ResultatAnalyse) -> str:
-    seuil = res.parametres.get("appreciation", {}).get("retour_cb_si_score_forme_inferieur_a", 75)
-    if res.score_forme < seuil or res.nb_anomalies_majeures >= res.parametres.get("appreciation", {}).get(
-            "retour_cb_si_anomalies_majeures", 3):
-        return (f"Compte tenu de ces insuffisances, sur la forme ({res.score_forme:.0f} % de conformité) comme sur le fond "
-                f"({res.nb_anomalies_majeures} anomalies majeures), le rapport est retourné au Contrôleur Budgétaire "
-                "pour correction et complément.")
-    return ("Le rapport est exploitable. Il est intégré à la synthèse des rapports des Contrôleurs Budgétaires, "
-            "les observations ci-dessus devant être prises en compte dans le prochain rapport.")
+    """Décision (rapport validé, ou retourné au CB pour révision) et ce qui est demandé au Contrôleur Budgétaire,
+    à la manière des fiches analytiques de la DCB. Le mot « retourné » signale le retour au CB."""
+    from .canevas import TABLEAU_PAR_CODE
+    from .redaction import _nb_calcul, _nb_incoherences, liste_objets, nombre, observations_fond
+    params = res.parametres.get("appreciation", {})
+    seuil = params.get("retour_cb_si_score_forme_inferieur_a", 75)
+    a_reviser = res.score_forme < seuil or res.nb_anomalies_majeures >= params.get("retour_cb_si_anomalies_majeures", 3)
+    obs = observations_fond(res)
+    lignes = {l.code: l for l in res.forme}
+    demandes = []
+    if obs["non_abordes"]:
+        demandes.append(f"compléter le rapport par les points non abordés : {liste_objets(obs['non_abordes'])}")
+    if obs["analyses"]:
+        demandes.append(f"effectuer les analyses importantes qui font défaut : {liste_objets(obs['analyses'])}")
+    if obs["insuffisants"]:
+        demandes.append(f"approfondir les points insuffisamment développés : {liste_objets(obs['insuffisants'])}")
+    manquants = sorted(TABLEAU_PAR_CODE[c].numero for c in TABLEAU_PAR_CODE
+                       if not TABLEAU_PAR_CODE[c].ignoree and c not in res.tableaux.par_code)
+    if manquants:
+        demandes.append(f"produire {'le tableau' if len(manquants) == 1 else 'les tableaux'} prescrit"
+                        f"{'' if len(manquants) == 1 else 's'} manquant{'' if len(manquants) == 1 else 's'} "
+                        f"(n°{', n°'.join(map(str, manquants))})")
+    n_calc, n_coh = _nb_calcul(res), _nb_incoherences(res)
+    if n_calc or n_coh:
+        demandes.append("corriger " + " et ".join(x for x in ("les erreurs de calcul" if n_calc else "",
+                                                               "les incohérences" if n_coh else "") if x)
+                        + " relevées dans les tableaux et le texte")
+    sommaire = lignes.get("sommaire")
+    if sommaire and sommaire.statut == "Non conforme":
+        demandes.append("mettre le plan annoncé en accord avec le contenu")
+    if lignes.get("signature") and lignes["signature"].statut == "Non conforme":
+        demandes.append("dater et signer le rapport")
+    if res.ecart_jours is not None and res.ecart_jours > 0:
+        demandes.append("respecter le délai de transmission")
+    puces = "\n".join(f"• {d}{'.' if i == len(demandes) - 1 else ' ;'}" for i, d in enumerate(demandes))
+    semaines = int(params.get("delai_revision_semaines", 2) or 2)
+    if a_reviser:
+        texte = (f"Compte tenu de ces insuffisances, sur la forme ({res.score_forme:.0f} % de conformité) comme sur le fond "
+                 f"({res.nb_anomalies_majeures} anomalies majeures), le rapport est retourné au Contrôleur Budgétaire "
+                 f"pour révision dans un délai de {nombre(semaines, True)} semaine{'s' if semaines > 1 else ''}."
+                 + ("\nIl lui est demandé de :\n" + puces if demandes else ""))
+    else:
+        texte = ("Le rapport est validé ; il est intégré à la synthèse des rapports des Contrôleurs Budgétaires. "
+                 "Les observations ci-dessus devront être prises en compte dans le prochain rapport"
+                 + (". Il est notamment demandé au Contrôleur Budgétaire de :\n" + puces if demandes else "."))
+    ds = getattr(res, "difficultes", None) or {}
+    if ds.get("difficultes") or ds.get("suggestions"):
+        texte += ("\nLes difficultés soulevées par le CB et les solutions qu'il propose sont reprises dans la synthèse "
+                  "des rapports des Contrôleurs Budgétaires.")
+    return texte
 
 
 # ------------------------------------------------------------------ onglets de détail

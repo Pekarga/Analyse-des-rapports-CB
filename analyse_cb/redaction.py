@@ -253,6 +253,106 @@ def _plus_tard(res) -> str:
     return f"au {d:%d/%m/%Y}" if d else ""
 
 
+# ------------------------------------------------------------------ observations (fiches analytiques de la DCB)
+# Rubriques qui sont des analyses : absentes, ce sont des « analyses importantes non effectuées » ; les autres
+# rubriques absentes sont des « points non abordés ».
+ANALYSES = {"exec_recettes", "exec_depenses", "differes_rejets", "resultat_budgetaire", "ratios", "performance",
+            "programme_activites", "evaluation_activites", "gestion_financiere", "solde_tresorerie", "creances", "dettes",
+            "provisions", "snt", "dispositifs_controle", "controle_interne", "controle_gestion", "risques"}
+OBJETS_PARTIES = {"introduction": "l'introduction", "conclusion": "la conclusion"}
+ORDINAUX = {1: "premier", 2: "deuxième", 3: "troisième", 4: "quatrième"}
+REGIME_FINANCIER = ("décret n°2021-677 du 03 novembre 2021 portant régime financier et comptable des Établissements "
+                    "Publics Nationaux (EPN)")
+
+
+# Intitulé d'une rubrique en tant qu'analyse (« analyses importantes non effectuées »)
+OBJETS_ANALYSES = {"exec_recettes": "l'analyse de l'exécution du budget en recettes",
+                   "exec_depenses": "l'analyse de l'exécution du budget en dépenses",
+                   "solde_tresorerie": "l'analyse du solde de trésorerie", "creances": "l'analyse des créances",
+                   "dettes": "l'analyse des dettes", "provisions": "l'analyse des provisions",
+                   "snt": "l'analyse de la situation nette de trésorerie",
+                   "controle_interne": "l'évaluation du contrôle interne budgétaire",
+                   "controle_gestion": "l'évaluation du contrôle de gestion"}
+
+
+def objet_rubrique(code: str) -> str:
+    """« l'analyse des ratios de gestion », « l'évaluation du contrôle de gestion », « la rubrique « … » »."""
+    if code in OBJETS_ANALYSES:
+        return OBJETS_ANALYSES[code]
+    if code in OBJETS_PARTIES:
+        return OBJETS_PARTIES[code]
+    if code in PARTIES:
+        return PARTIES[code]
+    if code in RUBRIQUES_PHRASE:
+        return RUBRIQUES_PHRASE[code]
+    rub = PAR_CODE.get(code)
+    return f"la rubrique « {rub.libelle} »" if rub else code
+
+
+def observations_fond(res) -> dict[str, list[str]]:
+    """Codes des points non abordés, des analyses importantes non effectuées et des points insuffisamment développés
+    (une sous-rubrique dont la partie est déjà citée n'est pas répétée)."""
+    forme = {l.code: l for l in res.forme}
+    absents, peu = [], []
+    for l in res.fond:
+        rub = PAR_CODE.get(l.code)
+        if rub is None or rub.ignoree or l.fiabilite == "Sans objet":
+            continue
+        if l.fiabilite == "Non renseigné":
+            absents.append(l.code)
+        elif l.code in forme and "peu développée" in forme[l.code].precision:
+            peu.append(l.code)
+
+    def couvert(code: str, codes: list[str]) -> bool:
+        parent = PAR_CODE[code].parent
+        while parent:
+            if parent in codes:
+                return True
+            parent = PAR_CODE[parent].parent if parent in PAR_CODE else None
+        return False
+
+    absents = [c for c in absents if not couvert(c, absents)]
+    peu = [c for c in peu if not couvert(c, peu) and not couvert(c, absents)]
+    return {"non_abordes": [c for c in absents if c not in ANALYSES],
+            "analyses": [c for c in absents if c in ANALYSES], "insuffisants": peu}
+
+
+def liste_objets(codes: list[str], n: int = 5) -> str:
+    objets = [objet_rubrique(c) for c in codes]
+    return enumerer(objets) if len(objets) <= n else f"{', '.join(objets[:n])}, etc."
+
+
+def periode_fiche(res, majuscule: bool = True) -> str:
+    """« Au deuxième trimestre de l'année 2025 », « Au premier semestre de l'année 2099 », « Au titre de l'exercice 2025 »."""
+    p = res.periode
+    if p.type == "trimestriel" and p.trimestre:
+        t = f"au {ORDINAUX.get(p.trimestre, str(p.trimestre) + 'e')} trimestre de l'année {p.annee}"
+    elif p.type == "etape":
+        t = (f"au deuxième trimestre de l'année {p.annee}" if p.trimestre == 2
+             else f"au premier semestre de l'année {p.annee}")
+    else:
+        t = f"au titre de l'exercice {p.annee}"
+    return t[:1].upper() + t[1:] if majuscule else t
+
+
+def aupres_de(res) -> str:
+    """« du Centre … », « de l'Agence … », « de la Chambre … »."""
+    nom = _epn(res)
+    for avant, apres in (("le ", "du "), ("les ", "des ")):
+        if nom.lower().startswith(avant):
+            return apres + nom[len(avant):]
+    return "de " + nom
+
+
+def regime_financier(res) -> str:
+    return (getattr(res, "parametres", None) or {}).get("redaction", {}).get("regime_financier") or REGIME_FINANCIER
+
+
+def _puce(texte: str) -> str:
+    t = re.sub(r"[\s;:,.]+$", "", str(texte or "").strip())
+    return t[:1].upper() + t[1:] + "." if t else ""
+
+
 # ------------------------------------------------------------------ forme
 def appreciation_forme(res) -> str:
     lignes = {l.code: l for l in res.forme}
@@ -454,6 +554,21 @@ def appreciation_fond(res) -> str:
           "détaillées à l'onglet « Contrôles automatiques »." if cs else " Les contrôles n'ont relevé aucune anomalie.")
     paragraphes.append(p)
 
+    # Observations relatives au fond, à la manière des fiches analytiques de la DCB
+    obs = observations_fond(res)
+    constats = [x for x in (("certains points n'ont pas été abordés" if obs["non_abordes"] else ""),
+                            ("d'autres sont peu approfondis" if obs["insuffisants"] else ""),
+                            ("des analyses importantes n'ont pas été faites" if obs["analyses"] else "")) if x]
+    if constats:
+        if not obs["non_abordes"]:
+            constats[0] = constats[0].replace("d'autres sont", "certains points sont")
+        paragraphes.append(f"À ce niveau, on remarque que {enumerer(constats)}.")
+        for cle, titre in (("non_abordes", "Les points non abordés :"), ("insuffisants", "Les points insuffisamment développés :"),
+                           ("analyses", "Les analyses importantes non effectuées :")):
+            if obs[cle]:
+                paragraphes.append(titre + "\n" + "\n".join(f"• {_puce(objet_rubrique(c))}" for c in obs[cle]))
+    debut_donnees = len(paragraphes)
+
     calc = [c for c in res.tableaux.constats if c.nature == "fiabilite"
             and not c.controle.startswith(("Signe", "Base de calcul", "Codes d'activité"))]
     if calc:
@@ -551,9 +666,8 @@ def appreciation_fond(res) -> str:
                   f"la situation étant arrêtée après la fin de la période.")
         paragraphes.append(p)
 
-    absentes = [l for l in res.fond if l.ligne and l.fiabilite == "Non renseigné"]
-    if absentes:
-        paragraphes.append(f"{nombre(len(absentes), True).capitalize()} {_accord(len(absentes), "rubrique absente ou vide n'a pu être appréciée", "rubriques absentes ou vides n'ont pu être appréciées")} sur le fond.")
+    if len(paragraphes) > debut_donnees and constats:  # intitulé des constats sur les données
+        paragraphes.insert(debut_donnees, "Fiabilité et cohérence des données :")
     return "\n".join(paragraphes)
 
 
@@ -562,9 +676,18 @@ def appreciation_generale(res) -> str:
     from .decret import CONFORME as D_OK, ECART as D_ECART
     lignes = {l.code: l for l in res.forme}
     sigle = re.search(r"\(([A-Z0-9\-]{2,12})\)", res.infos.epn or "")
-    epn = f"l'{sigle.group(1)}" if sigle and sigle.group(1)[0] in "AEIOUY" else (f"le {sigle.group(1)}" if sigle else _epn(res))
-    periode = periode_pour(res)
-    p1 = (f"Le rapport du Contrôleur Budgétaire auprès de {epn} {periode} est {_mention(res, res.score_forme, True)} "
+    ds = getattr(res, "difficultes", None) or {}
+    difficultes = [_puce(e.texte) for e in ds.get("difficultes", [])]
+    solutions = [_puce(e.texte) for e in ds.get("suggestions", [])]
+    from .historique import _sigle
+    sigle_epn = _sigle(res) or (sigle.group(1) if sigle else "")
+    sigle_txt = f" ({sigle_epn})" if sigle_epn and f"({sigle_epn})" not in (res.infos.epn or "") \
+        and sigle_epn != (res.infos.epn or "").strip() else ""
+    p0 = (f"{periode_fiche(res)}, le Contrôleur Budgétaire auprès {aupres_de(res)}{sigle_txt} a élaboré son rapport "
+          f"de gestion portant sur l'exécution du budget octroyé à l'EPN, conformément au {regime_financier(res)}."
+          + (" Il y présente les difficultés auxquelles il est confronté et les solutions qu'il propose."
+             if difficultes or solutions else ""))
+    p1 = (f"Le rapport est {_mention(res, res.score_forme, True)} "
           f"sur la forme ({res.score_forme:.0f} % de conformité au canevas)"
           + (f" et {_mention(res, res.score_fond, True)} sur le fond ({res.score_fond:.0f} % des points vérifiables)."
              if res.score_fond is not None else "."))
@@ -576,6 +699,36 @@ def appreciation_generale(res) -> str:
            else f" Reçu le {recu}, il a été transmis dans le délai, fixé au {limite}." if e <= 0
            else f" Reçu le {recu}, il a été transmis avec {nombre(e)} jour{'s' if e > 1 else ''} de retard sur la "
                 f"date limite du {limite}.")
+
+    # Observations relatives à la forme et au fond
+    parties = [r for r in RUBRIQUES if r.niveau == 1 and not r.ignoree and not r.cas_echeant and r.code in lignes
+               and not (r.annuel_seulement and not res.periode.annuel) and r.code not in ("annexes", "autres_points")]
+    traitees = [r for r in parties if lignes[r.code].statut in (CONFORME, A_VERIFIER) or res.structure[r.code].trouvee]
+    if res.score_forme >= 90:
+        pf = "Sur le plan formel, le rapport est en conformité avec les différentes orientations préconisées dans le canevas."
+    elif res.score_forme >= 75:
+        pf = "Sur le plan formel, le rapport suit dans l'ensemble les orientations préconisées dans le canevas, avec quelques écarts."
+    else:
+        pf = "Sur le plan formel, le rapport s'écarte sensiblement des orientations préconisées dans le canevas."
+    pf += (f" Le canevas préconise un rapport subdivisé en {nombre(len(parties), True)} parties ; "
+           + ("le rapport les comporte toutes." if len(traitees) == len(parties)
+              else f"le rapport en comporte {nombre(len(traitees), True)}."))
+    sommaire = lignes.get("sommaire")
+    if sommaire and sommaire.statut == CONFORME:
+        pf += " Le plan annoncé dans la table des matières correspond au contenu."
+    obs = observations_fond(res)
+    morceaux = [x for x in (
+        f"certains points n'ont pas été abordés ({liste_objets(obs['non_abordes'], 3)})" if obs["non_abordes"] else "",
+        f"d'autres sont peu approfondis ({liste_objets(obs['insuffisants'], 3)})" if obs["insuffisants"] else "",
+        f"des analyses importantes n'ont pas été faites ({liste_objets(obs['analyses'], 3)})" if obs["analyses"] else "")
+        if x]
+    if morceaux and not obs["non_abordes"]:
+        morceaux[0] = morceaux[0].replace("d'autres sont", "certains points sont")
+    po = ("Observations relatives à la forme :\n" + pf + "\nObservations relatives au fond :\n"
+          + (f"Au fond, on remarque que {enumerer(morceaux)}." if morceaux
+             else "Toutes les rubriques attendues sont traitées et suffisamment développées.")
+          + (f" Les données sont fiables et cohérentes à {res.score_fond:.0f} % des points vérifiables."
+             if res.score_fond is not None else ""))
 
     forts = []
     if res.score_forme >= 90:
@@ -679,4 +832,18 @@ def appreciation_generale(res) -> str:
     p4 = _recommander(recos)
     if rap and rap.date_conforme is False and res.situation.date_arrete:
         p4 += (f" La situation d'exécution au {res.periode.fin:%d/%m/%Y} sera demandée pour confirmer les écarts relevés.")
-    return "\n".join(p.strip() for p in (p1, p2, p3, p4) if p.strip())
+    # Difficultés et solutions proposées par le CB (fiche analytique)
+    pd = ""
+    if difficultes:
+        n = len(difficultes)
+        pd = (f"Difficultés :\nDans sa mission de contrôle, le CB rencontre des difficultés diverses. {periode_fiche(res)}, "
+              f"on dénote {nombre(n, True)} {_accord(n, 'difficulté majeure', 'difficultés majeures')} :\n"
+              + "\n".join(f"• {d}" for d in difficultes))
+    elif ds:
+        pd = "Difficultés :\nLe CB ne signale aucune difficulté dans sa mission de contrôle."
+    if solutions:
+        pd += ("\n" if pd else "") + "Solutions proposées :\nLe CB propose les solutions suivantes :\n" \
+              + "\n".join(f"• {x}" for x in solutions)
+    elif difficultes:
+        pd += "\nSolutions proposées :\nLe CB ne propose pas de solution aux difficultés qu'il soulève."
+    return "\n".join(p.strip() for p in (p0, p1, po, p2, p3, pd, p4) if p.strip())

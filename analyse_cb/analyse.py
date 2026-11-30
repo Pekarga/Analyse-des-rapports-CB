@@ -587,7 +587,8 @@ def _fusionner(synthese: str, commentaire: str) -> str:
     """Synthèse de ce que dit le rapport, suivie des constats de contrôle (sans les citations ni les mentions
     d'absence déjà couvertes par la synthèse)."""
     restes = [ph for ph in re.split(r"(?<=[.»])\s+(?=[A-ZÀ-Ý])", commentaire or "")
-              if ph.strip() and not re.search(r"Le CB y indique|Rubrique absente|Sous-rubriques? absentes?|aucune session du "
+              if ph.strip() and not re.search(r"Le CB y indique|Rubrique absente|Point non abordé|Analyse non effectuée|"
+                                              r"Sous-rubriques? absentes?|aucune session du "
                                               r"Conseil de gestion|Aucune session du Conseil de gestion|le contenu ne peut",
                                               ph)]
     return " ".join([synthese] + restes)
