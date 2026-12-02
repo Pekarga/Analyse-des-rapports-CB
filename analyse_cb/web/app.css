@@ -144,6 +144,8 @@ a { color: var(--bleu); }
 .legende { display: flex; gap: 18px; justify-content: center; font-size: 12.5px; color: var(--encre-2); margin-bottom: 4px; flex-wrap: wrap; }
 .legende i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .legende i.rond { border-radius: 50%; }
+/* Légende placée sous le graphique */
+.legende.sous { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--trait); }
 .donut { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; }
 .donut .graphique { flex: 0 0 176px; }
 .donut ul { flex: 1 1 170px; }

@@ -446,8 +446,8 @@ async function pageTableau() {
       : `Taux d'exécution ${Math.abs(c.taux) < 0.05 ? "stable" : c.taux > 0 ? "en hausse" : "en baisse"} : ${pct(k.taux)} au ${d.periode.court} (${signe(c.taux, nf1.format(Math.abs(c.taux)) + " pt")})`;
   const evolution = `<div class="panneau"><h2>${icone("histogramme")}${esc(titreEvolution)}</h2>
     <div class="libelle-panneau">Évolution de l'exécution budgétaire sur l'exercice ${d.periode.annee}</div>
-    <div class="legende"><span><i style="background:#1565d8"></i>Crédits (${esc(u.libelle)})</span><span><i class="rond" style="background:#1f9d4c"></i>Taux d'exécution (%)</span></div>
-    <div class="graphique" id="graph-evolution-tdb"></div></div>`;
+    <div class="graphique" id="graph-evolution-tdb"></div>
+    <div class="legende sous"><span><i style="background:#1565d8"></i>Crédits (${esc(u.libelle)})</span><span><i class="rond" style="background:#1f9d4c"></i>Taux d'exécution (%)</span></div></div>`;
 
   const panneauRatios = panneauRatiosHtml(d.ratios);
 
@@ -493,8 +493,8 @@ async function pageTableau() {
   const graph = `<div class="panneau"><h2>${icone("courbe")}<span id="message-graph"></span></h2>
     <div class="libelle-panneau">Classement des taux d'exécution – attendu ${nf0.format(d.attendu)} % à la fin de la période, statut « OK » à partir de ${nf0.format(d.objectif)} %</div>
     ${vues.length > 1 ? `<div class="onglets" id="onglets-graph">${vues.map(([cle, lib], i) => `<button data-g="${cle}" class="${i ? "" : "actif"}">${lib}</button>`).join("")}</div>` : ""}
-    <div class="legende" id="legende-graph"></div>
-    <div class="graphique" id="graph-analyse"></div>${unEpn ? "" : '<p class="aide" style="margin:6px 0 0">Cliquez sur un EPN pour afficher son propre tableau de bord.</p>'}</div>`;
+    <div class="graphique" id="graph-analyse"></div>
+    <div class="legende sous" id="legende-graph"></div>${unEpn ? "" : '<p class="aide" style="margin:6px 0 0">Cliquez sur un EPN pour afficher son propre tableau de bord.</p>'}</div>`;
 
   const titre = unEpn ? `Tableau de bord <span class="titre-epn">${esc(d.epn.court)}</span>` : "Tableau de bord";
   const sous = unEpn ? `${esc(d.epn.epn)}${d.epn.tutelle ? " · " + esc(d.epn.tutelle) : ""} · <a class="lien-fiche" href="#/epn/${encodeURIComponent(d.epn.cle)}">${icone("dossier")}Fiche et analyses de l'EPN</a>`
@@ -858,8 +858,8 @@ async function pageNatures() {
   const panneauLecture = `<div class="panneau"><h2>${icone("rapports")}Lecture</h2><div class="lecture"><p>${insecable(d.lecture || "—")}</p></div>
     <p class="aide pied">Sources : ${esc(d.sources.join(" ; ") || "—")}.${d.choix === "tous" ? " Natures cumulées sur l'ensemble des EPN de la période." : ""}${d.a_reanalyser ? ` ${pluriel(d.a_reanalyser, "rapport")} à réanalyser pour être pris en compte.` : ""}</p></div>`;
   const graph = d.top.length ? `<div class="panneau" style="margin-top:16px"><h2>${icone("histogramme")}Principales natures (crédits actuels)</h2>
-    <div class="legende" style="justify-content:flex-start"><span><i style="background:#dbe7fb"></i>Crédits actuels</span><span><i style="background:#1565d8"></i>Engagements</span><span><i style="background:#f59e0b"></i>Ordonnancements</span><span>Montants en ${esc(u.libelle)} · taux d'exécution</span></div>
-    <div class="graphique" id="graph-natures"></div></div>` : "";
+    <div class="graphique" id="graph-natures"></div>
+    <div class="legende sous"><span><i style="background:#dbe7fb"></i>Crédits actuels</span><span><i style="background:#1565d8"></i>Engagements</span><span><i style="background:#f59e0b"></i>Ordonnancements</span><span>Montants en ${esc(u.libelle)} · taux d'exécution</span></div></div>` : "";
   const ligneNature = (n, dep) => `<tr class="nature ${["Dépassement", "Non engagé", "Sous-exécution", "À surveiller"].includes(n.statut) ? "a-examiner" : ""} ${n.statut === "Crédits supprimés" ? "supprimee" : ""}">
       <td class="centre code">${esc(n.code)}</td><td class="texte">${esc(n.libelle)}${n.activites > 1 ? `<div class="sous-ligne">${n.activites} activités</div>` : ""}</td>
       <td>${montant(n.initial, u, false)}</td><td>${montant(n.actuel, u, false)}</td>
@@ -913,15 +913,15 @@ async function pageRatios() {
     <div class="definitions">${d.definitions.map(x => `<div><b>${x.code}</b> ${esc(x.libelle)} : ${esc(x.formule)}.</div>`).join("")}
       <div>La valeur retenue est calculée sur la situation d'exécution (SIGOBE) lorsqu'elle est fournie, sinon sur les tableaux du rapport ; « cité » indique la valeur donnée par le CB et sa concordance avec les tableaux de son rapport. Le RDA n'est pas calculable : les dépenses d'abonnement ne sont isolées ni dans les tableaux du canevas ni dans la situation d'exécution.</div></div></div>`;
   const presentes = new Set(avec.flatMap(l => l.structure.filter(x => x.part > 0.05).map(x => x.cle)));
-  const legende = `<div class="legende" style="justify-content:flex-start">${[["personnel", "Personnel"], ["biens_services", "Biens et services"], ["transferts", "Transferts"], ["investissement", "Investissements"], ["autres", "Non classées"]]
+  const legende = `<div class="legende sous">${[["personnel", "Personnel"], ["biens_services", "Biens et services"], ["transferts", "Transferts"], ["investissement", "Investissements"], ["autres", "Non classées"]]
     .filter(([c]) => presentes.has(c)).map(([c, l]) => `<span><i style="background:${COUL_CATEGORIES[c]}"></i>${l}</span>`).join("")}</div>`;
-  const structure = `<div class="panneau"><h2>${icone("histogramme")}Structure des dépenses</h2>${legende}<div class="graphique" id="graph-structure"></div></div>`;
+  const structure = `<div class="panneau"><h2>${icone("histogramme")}Structure des dépenses</h2><div class="graphique" id="graph-structure"></div>${legende}</div>`;
   const lecture = `<div class="panneau"><h2>${icone("rapports")}Lecture des ratios</h2><div class="lecture">${avec.map(l => `<p><b>${esc(l.court)}.</b> ${insecable(l.lecture)}</p>`).join("") || '<p class="aide">Aucune lecture disponible.</p>'}</div>${citationsHtml(r.citations)}</div>`;
   const options = avec.map((l, i) => `<option value="${i}">${esc(l.epn)}</option>`).join("");
   const evolution = `<div class="panneau" style="margin-top:16px"><h2>${icone("courbe")}Évolution des ratios</h2>
     <div class="champ" style="margin-bottom:10px;max-width:420px"><select id="epn-ratios">${options}</select></div>
-    <div class="legende" id="legende-ratios" style="justify-content:flex-start">${["RRP", "RDP", "RDF", "RDI"].map(c => `<span><i class="rond" style="background:${COUL_RATIOS[c]}"></i>${c}</span>`).join("")}</div>
-    <div class="graphique" id="graph-ratios"></div></div>`;
+    <div class="graphique" id="graph-ratios"></div>
+    <div class="legende sous" id="legende-ratios">${["RRP", "RDP", "RDF", "RDI"].map(c => `<span><i class="rond" style="background:${COUL_RATIOS[c]}"></i>${c}</span>`).join("")}</div></div>`;
   contenu().innerHTML = entete("Analyse des ratios", d.epn ? "Ratios de gestion du canevas de l'EPN" : "Ratios de gestion du canevas, par EPN et pour l'ensemble de la période", choixEpnHtml(d.epns, etat.epn) + choixPeriode(d.periodes, d.periode.cle))
     + cartes + tableau + `<div class="grille-2-egal" style="margin-top:16px">${structure}${lecture}</div>` + (avec.length ? evolution : "");
   const elStructure = document.getElementById("graph-structure");
@@ -1390,7 +1390,7 @@ async function pageComparaison() {
         ${legendeBas(QUALITE.map(([cle, lib, coul]) => [coul, `<span title="${cle === "bonne" ? `${sq.bonne} % et plus` : cle === "moyenne" ? `de ${sq.moyenne} à ${sq.bonne} %` : cle === "faible" ? `de 25 à ${sq.moyenne} %` : "moins de 25 %"}">${lib}</span>`, true]))}
         <p class="aide" style="margin:4px 0 0;text-align:center">Conformité de forme et fiabilité du fond : bonne à partir de ${sq.bonne} %, moyenne de ${sq.moyenne} à ${sq.bonne} %, faible de 25 à ${sq.moyenne} %.</p></div></div>` : "";
   const grapheNatures = pointsNat.length ? `<div class="panneau" style="margin-top:16px"><h2>${icone("couches")}Recouvrement par nature de recettes<span class="droite aide" style="margin:0">${esc(derniereNat.code === "A" ? "rapport annuel" : "rapport du " + derniereNat.code + " " + d.annee)}</span></h2>
-      <div class="legende" style="justify-content:flex-start"><span><i style="background:#dbe7fb"></i>Prévisions</span><span><i style="background:#f59e0b"></i>Recouvrements</span><span>Prévisions en ${esc(u.libelle)} · taux de recouvrement</span></div><div class="graphique" id="g-natures-rec"></div></div>` : "";
+      <div class="graphique" id="g-natures-rec"></div><div class="legende sous"><span><i style="background:#dbe7fb"></i>Prévisions</span><span><i style="background:#f59e0b"></i>Recouvrements</span><span>Prévisions en ${esc(u.libelle)} · taux de recouvrement</span></div></div>` : "";
   const sujet = d.epn === "tous" ? "Ensemble des EPN, trimestre par trimestre" : `${esc(d.fiche ? d.fiche.epn : "")} · les rapports de l'exercice côte à côte`;
   contenu().innerHTML = entete(d.epn === "tous" ? "Comparaison budgétaire" : `Comparaison budgétaire <span class="titre-epn">${esc(d.fiche ? d.fiche.court : "")}</span>`, sujet, choixEpn + choixAnnee)
     + `<div class="panneau lecture-comparaison"><div class="lecture"><p>${insecable(d.lecture)}</p></div></div>` + tableau + graphes + grapheNatures;
