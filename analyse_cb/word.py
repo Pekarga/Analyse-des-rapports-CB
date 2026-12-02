@@ -623,11 +623,12 @@ def rediger_word(res, sortie: str | Path, modele_word: Path | None = None, insti
     if modele_word and repere is None:
         _, suivant = _retirer_grille_vierge(doc)
         paragraphes = list(_paragraphes_document(doc))
-    avant = set(id(e) for e in corps)
+    # éléments déjà présents (les objets sont conservés : un id() d'élément lxml non retenu peut être réattribué)
+    avant = set(corps)
     # identification du rapport dans la grille, sauf si le modèle importé affiche déjà {{EPN}} lui-même
     champ_epn = any(re.search(r"\{\{\s*EPN\s*\}\}", p.text) for p in paragraphes)
     _ecrire_grille(doc, res, plan, avec_identification=modele_word is None or not champ_epn)
-    nouveaux = [e for e in corps if id(e) not in avant and e.tag != qn("w:sectPr")]
+    nouveaux = [e for e in corps if e not in avant and e.tag != qn("w:sectPr")]
     if repere is not None and repere._p.getparent() is corps:
         for e in nouveaux:
             repere._p.addprevious(e)
