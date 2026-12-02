@@ -860,19 +860,22 @@ async function pageNatures() {
   const graph = d.top.length ? `<div class="panneau" style="margin-top:16px"><h2>${icone("histogramme")}Principales natures (crédits actuels)</h2>
     <div class="graphique" id="graph-natures"></div>
     <div class="legende sous"><span><i style="background:#dbe7fb"></i>Crédits actuels</span><span><i style="background:#1565d8"></i>Engagements</span><span><i style="background:#f59e0b"></i>Ordonnancements</span><span>Montants en ${esc(u.libelle)} · taux d'exécution</span></div></div>` : "";
-  const ligneNature = (n, dep) => `<tr class="nature ${["Dépassement", "Non engagé", "Sous-exécution", "À surveiller"].includes(n.statut) ? "a-examiner" : ""} ${n.statut === "Crédits supprimés" ? "supprimee" : ""}">
+  // crédits modifiés en cours d'exercice : crédits actuels différents des crédits initiaux (à 1 FCFA près)
+  const modifiee = n => n.variation != null && Math.abs(n.variation) >= 1;
+  const ligneNature = (n, dep) => `<tr class="nature ${["Dépassement", "Non engagé", "Sous-exécution", "À surveiller"].includes(n.statut) ? "a-examiner" : ""} ${n.statut === "Crédits supprimés" ? "supprimee" : ""} ${modifiee(n) ? "modifiee" : ""}">
       <td class="centre code">${esc(n.code)}</td><td class="texte">${esc(n.libelle)}${n.activites > 1 ? `<div class="sous-ligne">${n.activites} activités</div>` : ""}</td>
-      <td>${montant(n.initial, u, false)}</td><td>${montant(n.actuel, u, false)}</td>
+      <td>${montant(n.initial, u, false)}</td><td>${montant(n.actuel, u, false)}${modifiee(n) ? `<div class="variation-credits ${n.variation > 0 ? "hausse" : "baisse"}" title="Modification des crédits en cours d'exercice">${signe(n.variation, nf0.format(Math.round(Math.abs(n.variation))))}</div>` : ""}</td>
       ${dep ? `<td>${montant(n.engage, u, false)}</td>` : ""}<td>${montant(n.realise, u, false)}</td>
       <td>${pct(n.taux)}</td><td class="centre">${statutHtml(n.statut, n.couleur)}</td></tr>`;
   const ligneGroupe = (g, dep) => `<tr class="categorie"><td></td><td class="texte">${esc(g.libelle)}</td><td>${montant(g.initial, u, false)}</td><td>${montant(g.actuel, u, false)}</td>
       ${dep ? `<td>${montant(g.engage, u, false)}</td>` : ""}<td>${montant(g.realise, u, false)}</td><td>${pct(g.taux)}</td><td></td></tr>`;
   const tableDep = d.categories.length ? `<div class="panneau" style="margin-top:16px"><h2>${icone("tableau")}Dépenses par nature économique
-      <span class="droite onglets compact" id="filtre-natures"><button data-f="toutes" class="actif">Toutes</button><button data-f="examiner">À examiner</button><button data-f="supprimees">Crédits supprimés</button></span></h2>
+      <span class="droite onglets compact" id="filtre-natures"><button data-f="toutes" class="actif">Toutes</button><button data-f="examiner">À examiner</button><button data-f="modifiees">Crédits modifiés</button><button data-f="supprimees">Crédits supprimés</button></span></h2>
     <div class="defilant"><table class="donnees" id="table-natures"><thead><tr><th>Nature</th><th>Libellé</th><th>Crédits initiaux<small>FCFA</small></th><th>Crédits actuels<small>FCFA</small></th><th>Engagements<small>FCFA</small></th><th>Ordonnancements<small>FCFA</small></th><th>Taux<small>%</small></th><th>Statut</th></tr></thead>
     <tbody>${d.categories.map(g => ligneGroupe(g, true) + g.natures.map(n => ligneNature(n, true)).join("")).join("")}
       <tr class="total"><td></td><td class="texte">Total des dépenses</td><td>${montant(t.initial, u, false)}</td><td>${montant(t.actuel, u, false)}</td><td>${montant(t.engage, u, false)}</td><td>${montant(t.realise, u, false)}</td><td>${pct(t.taux)}</td><td></td></tr></tbody></table></div>
-    <p class="aide pied">Taux d'exécution : ordonnancements / crédits actuels. Statuts : « Dépassement » (engagements ou ordonnancements supérieurs aux crédits), « Non engagé » (crédits sans aucun engagement), « Crédits supprimés » (crédits initiaux ramenés à zéro), sinon selon le taux attendu à la fin de la période.</p></div>` : "";
+    <p class="aide" id="natures-vide" hidden style="text-align:center;margin:10px 0 0">Aucune nature ne correspond à ce filtre.</p>
+    <p class="aide pied">Taux d'exécution : ordonnancements / crédits actuels. Statuts : « Dépassement » (engagements ou ordonnancements supérieurs aux crédits), « Non engagé » (crédits sans aucun engagement), « Crédits supprimés » (crédits initiaux ramenés à zéro), sinon selon le taux attendu à la fin de la période. « Crédits modifiés » : natures dont les crédits actuels diffèrent des crédits initiaux (modification indiquée sous les crédits actuels).</p></div>` : "";
   const tr = d.total_recettes;
   const tableRec = d.recettes.length ? `<div class="panneau" style="margin-top:16px"><h2>${icone("base")}Recettes par nature économique</h2>
     <div class="defilant"><table class="donnees"><thead><tr><th>Nature</th><th>Libellé</th><th>Prévisions initiales<small>FCFA</small></th><th>Prévisions actuelles<small>FCFA</small></th><th>Recouvrements<small>FCFA</small></th><th>Taux<small>%</small></th><th>Statut</th></tr></thead>
@@ -884,8 +887,17 @@ async function pageNatures() {
     const f = b.dataset.f;
     document.querySelectorAll("#filtre-natures button").forEach(x => x.classList.toggle("actif", x === b));
     document.querySelectorAll("#table-natures tr.nature").forEach(tr => {
-      tr.hidden = f === "examiner" ? !tr.classList.contains("a-examiner") : f === "supprimees" ? !tr.classList.contains("supprimee") : false;
+      const classe = { examiner: "a-examiner", modifiees: "modifiee", supprimees: "supprimee" }[f];
+      tr.hidden = classe ? !tr.classList.contains(classe) : false;
     });
+    // catégories sans nature affichée masquées ; message si aucune nature ne correspond au filtre
+    document.querySelectorAll("#table-natures tr.categorie").forEach(tc => {
+      let x = tc.nextElementSibling, visible = false;
+      while (x && x.classList.contains("nature")) { if (!x.hidden) visible = true; x = x.nextElementSibling; }
+      tc.hidden = !visible;
+    });
+    const vide = document.getElementById("natures-vide");
+    if (vide) vide.hidden = [...document.querySelectorAll("#table-natures tr.nature")].some(tr => !tr.hidden);
   });
   brancherPeriode(pageNatures);
   brancherEpn(pageNatures);
