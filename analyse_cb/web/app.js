@@ -869,11 +869,18 @@ async function pageNatures() {
       <td>${pct(n.taux)}</td><td class="centre">${statutHtml(n.statut, n.couleur)}</td></tr>`;
   const ligneGroupe = (g, dep) => `<tr class="categorie"><td></td><td class="texte">${esc(g.libelle)}</td><td>${montant(g.initial, u, false)}</td><td>${montant(g.actuel, u, false)}</td>
       ${dep ? `<td>${montant(g.engage, u, false)}</td>` : ""}<td>${montant(g.realise, u, false)}</td><td>${pct(g.taux)}</td><td></td></tr>`;
+  // Dépenses par activité (situation SIGOBE) : l'activité est indiquée au-dessus de ses natures économiques
+  const acts = d.activites || [];
+  const ligneActivite = a => `<tr class="categorie activite"><td class="centre code">${esc(a.code)}</td><td class="texte">${esc(a.libelle || "Activité " + a.code)}${a.epn ? `<div class="sous-ligne">${esc(a.epn)}</div>` : ""}</td>
+      <td>${montant(a.initial, u, false)}</td><td>${montant(a.actuel, u, false)}</td><td>${montant(a.engage, u, false)}</td><td>${montant(a.realise, u, false)}</td><td>${pct(a.taux)}</td><td></td></tr>`;
   const tableDep = d.categories.length ? `<div class="panneau" style="margin-top:16px"><h2>${icone("tableau")}Dépenses par nature économique
       <span class="droite onglets compact" id="filtre-natures"><button data-f="toutes" class="actif">Toutes</button><button data-f="examiner">À examiner</button><button data-f="modifiees">Crédits modifiés</button><button data-f="supprimees">Crédits supprimés</button></span></h2>
-    <div class="defilant"><table class="donnees" id="table-natures"><thead><tr><th>Nature</th><th>Libellé</th><th>Crédits initiaux<small>FCFA</small></th><th>Crédits actuels<small>FCFA</small></th><th>Engagements<small>FCFA</small></th><th>Ordonnancements<small>FCFA</small></th><th>Taux<small>%</small></th><th>Statut</th></tr></thead>
-    <tbody>${d.categories.map(g => ligneGroupe(g, true) + g.natures.map(n => ligneNature(n, true)).join("")).join("")}
-      <tr class="total"><td></td><td class="texte">Total des dépenses</td><td>${montant(t.initial, u, false)}</td><td>${montant(t.actuel, u, false)}</td><td>${montant(t.engage, u, false)}</td><td>${montant(t.realise, u, false)}</td><td>${pct(t.taux)}</td><td></td></tr></tbody></table></div>
+    ${acts.length ? `<div class="onglets compact" id="vue-natures" style="margin:-4px 0 10px"><button data-v="activite" class="actif">Par activité (${acts.length})</button><button data-v="categorie">Par catégorie de dépense</button></div>` : ""}
+    <div class="defilant"><table class="donnees" id="table-natures"><thead><tr><th>${acts.length ? '<span id="col-code">Activité / nature</span>' : "Nature"}</th><th>Libellé</th><th>Crédits initiaux<small>FCFA</small></th><th>Crédits actuels<small>FCFA</small></th><th>Engagements<small>FCFA</small></th><th>Ordonnancements<small>FCFA</small></th><th>Taux<small>%</small></th><th>Statut</th></tr></thead>
+    <tbody id="corps-categories" ${acts.length ? "hidden" : ""}>${d.categories.map(g => ligneGroupe(g, true) + g.natures.map(n => ligneNature(n, true)).join("")).join("")}</tbody>
+    ${acts.length ? `<tbody id="corps-activites">${acts.map(a => ligneActivite(a) + a.natures.map(n => ligneNature(n, true)).join("")).join("")}</tbody>` : ""}
+    <tbody><tr class="total"><td></td><td class="texte">Total des dépenses</td><td>${montant(t.initial, u, false)}</td><td>${montant(t.actuel, u, false)}</td><td>${montant(t.engage, u, false)}</td><td>${montant(t.realise, u, false)}</td><td>${pct(t.taux)}</td><td></td></tr></tbody></table></div>
+    ${!acts.length && d.activites_a_reanalyser ? `<p class="aide" style="margin:8px 0 0">Détail par activité : relancez l'analyse du rapport avec la situation d'exécution SIGOBE (version 3.13 ou suivante).</p>` : ""}
     <p class="aide" id="natures-vide" hidden style="text-align:center;margin:10px 0 0">Aucune nature ne correspond à ce filtre.</p>
     <p class="aide pied">Taux d'exécution : ordonnancements / crédits actuels. Statuts : « Dépassement » (engagements ou ordonnancements supérieurs aux crédits), « Non engagé » (crédits sans aucun engagement), « Crédits supprimés » (crédits initiaux ramenés à zéro), sinon selon le taux attendu à la fin de la période. « Crédits modifiés » : natures dont les crédits actuels diffèrent des crédits initiaux (modification indiquée sous les crédits actuels).</p></div>` : "";
   const tr = d.total_recettes;
@@ -883,21 +890,35 @@ async function pageNatures() {
       <tr class="total"><td></td><td class="texte">Total des recettes</td><td>${montant(tr.initial, u, false)}</td><td>${montant(tr.actuel, u, false)}</td><td>${montant(tr.realise, u, false)}</td><td>${pct(tr.taux)}</td><td></td></tr></tbody></table></div></div>` : "";
   contenu().innerHTML = tete + cartes + `<div class="grille-2-egal haut">${panneauPoints}${panneauLecture}</div>` + graph + tableDep + tableRec;
   if (d.top.length) graphique(document.getElementById("graph-natures"), L => svgNatures(d.top, u, L));
-  document.querySelectorAll("#filtre-natures button").forEach(b => b.onclick = () => {
-    const f = b.dataset.f;
-    document.querySelectorAll("#filtre-natures button").forEach(x => x.classList.toggle("actif", x === b));
+  // Filtre (toutes, à examiner, crédits modifiés, crédits supprimés) et vue (par activité, par catégorie)
+  let filtreNat = "toutes";
+  const appliquerNatures = () => {
     document.querySelectorAll("#table-natures tr.nature").forEach(tr => {
-      const classe = { examiner: "a-examiner", modifiees: "modifiee", supprimees: "supprimee" }[f];
+      const classe = { examiner: "a-examiner", modifiees: "modifiee", supprimees: "supprimee" }[filtreNat];
       tr.hidden = classe ? !tr.classList.contains(classe) : false;
     });
-    // catégories sans nature affichée masquées ; message si aucune nature ne correspond au filtre
+    // activités et catégories sans nature affichée masquées ; message si aucune nature ne correspond au filtre
     document.querySelectorAll("#table-natures tr.categorie").forEach(tc => {
       let x = tc.nextElementSibling, visible = false;
       while (x && x.classList.contains("nature")) { if (!x.hidden) visible = true; x = x.nextElementSibling; }
       tc.hidden = !visible;
     });
+    const corps = document.querySelector("#table-natures tbody:not([hidden])");
     const vide = document.getElementById("natures-vide");
-    if (vide) vide.hidden = [...document.querySelectorAll("#table-natures tr.nature")].some(tr => !tr.hidden);
+    if (vide && corps) vide.hidden = [...corps.querySelectorAll("tr.nature")].some(tr => !tr.hidden);
+  };
+  document.querySelectorAll("#filtre-natures button").forEach(b => b.onclick = () => {
+    filtreNat = b.dataset.f;
+    document.querySelectorAll("#filtre-natures button").forEach(x => x.classList.toggle("actif", x === b));
+    appliquerNatures();
+  });
+  document.querySelectorAll("#vue-natures button").forEach(b => b.onclick = () => {
+    const parActivite = b.dataset.v === "activite";
+    document.querySelectorAll("#vue-natures button").forEach(x => x.classList.toggle("actif", x === b));
+    document.getElementById("corps-activites").hidden = !parActivite;
+    document.getElementById("corps-categories").hidden = parActivite;
+    document.getElementById("col-code").textContent = parActivite ? "Activité / nature" : "Nature";
+    appliquerNatures();
   });
   brancherPeriode(pageNatures);
   brancherEpn(pageNatures);

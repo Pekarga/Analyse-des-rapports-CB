@@ -305,10 +305,17 @@ def analyse_natures(periode_cle: str | None, choix: str | None, parametres: dict
     sources = sorted({s for d in donnees for s in (d.get("source_depenses"), d.get("source_recettes")) if s})
     valeurs = [depenses and max((n.get("actuel") or 0) for n in depenses) or 0,
                recettes and max((n.get("actuel") or 0) for n in recettes) or 0]
+    # Dépenses par activité (situation SIGOBE) ; ensemble des EPN : activités de chaque EPN, sigle indiqué
+    activites = []
+    for r in choisis:
+        for a in (r["donnees"].get("natures") or {}).get("activites") or []:
+            activites.append({**a, "epn": _nom_court(r)} if len(choisis) > 1 else a)
+    sans_activites = sum(1 for r in choisis if (r["donnees"].get("natures") or {}).get("activites") is None)
     return {"vide": False, "periodes": liste, "periode": p, "epns": epns(), "choix": choix,
             "disponibles": [epn_du(r) for r in avec], "non_disponible": non_disponible,
             "a_reanalyser": len(concernes) - len(choisis), "sources": sources, "unite": unite(valeurs),
-            **natures.analyser(depenses, recettes, p["rang"], parametres)}
+            "activites_a_reanalyser": sans_activites,
+            **natures.analyser(depenses, recettes, p["rang"], parametres, activites)}
 
 
 CATEGORIES_DS = (("execution", "Exécution du budget"), ("controle", "Contrôle de l'exécution du budget"),

@@ -383,6 +383,9 @@ span.cite { margin-left: 4px; }
 .donnees td.code { font-variant-numeric: tabular-nums; color: var(--encre-2); }
 .donnees tr.nature.supprimee td { color: var(--gris); }
 .variation-credits { font-size: 11.5px; font-weight: 600; }
+/* Nature économique : ligne d'activité au-dessus de ses natures */
+.donnees tr.categorie.activite td { background: #eaf1fb; color: var(--marine); }
+.donnees tr.categorie.activite td.code { font-weight: 700; }
 .variation-credits.hausse { color: #15803d; } .variation-credits.baisse { color: #b42323; }
 
 /* ----------------------------------------------------------- EPN suivi : tableau de bord, analyses par EPN, comparaison */

@@ -102,6 +102,7 @@ class SituationExecution:
     filtre_epn: str = ""
     fichiers: list[Path] = field(default_factory=list)
     systeme: str = ""  # « SIGOBE » si la situation provient de ce système
+    activites: dict[str, str] = field(default_factory=dict)  # code de l'activité (11 chiffres) → libellé
     section: str = ""  # ministère de rattachement indiqué par l'état (ex. « Ministère des Eaux et Forêts »)
 
     @property
@@ -343,6 +344,9 @@ def extraire_situation(source: SourceSituation, nom_epn: str = "", fiche: FicheE
                     activite = ""
                 elif niveau == 3:
                     activite = ligne.code
+                    if activite:
+                        lib = re.sub(r"^\s*" + re.escape(activite) + r"\s*[-–:.]?\s*", "", ligne.libelle or "").strip()
+                        sit.activites.setdefault(activite, lib[:1].upper() + lib[1:])
                 suivant = next((n for n, _, _ in candidats[k + 1:] if n is not None), None)
                 if niveau is not None and suivant is not None and suivant > niveau:
                     continue  # ligne de regroupement
@@ -418,6 +422,8 @@ def fusionner(situations: list[SituationExecution]) -> SituationExecution:
                              fichiers=[s.chemin for s in situations])
     for s in situations:
         res.lignes += s.lignes
+        for k, v in getattr(s, "activites", {}).items():
+            res.activites.setdefault(k, v)
         for k, v in s.totaux_declares.items():
             res.totaux_declares.setdefault(k, v)
         res.avertissements += s.avertissements

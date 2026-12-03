@@ -641,6 +641,33 @@ def test_dates_limites_de_transmission(tmp_path, monkeypatch):
     assert (tmp_path / "AnalyseRapportsCB" / "parametres.avant-3.2.toml").exists()
 
 
+def test_natures_par_activite():
+    """Situation SIGOBE hiérarchique : les natures sont présentées sous leur activité (code et libellé), avec les
+    totaux de chaque activité ; les montants par activité redonnent ceux des natures cumulées."""
+    from types import SimpleNamespace
+    from analyse_cb import natures
+    def ligne(act, code, lib, ini, act_, eng, ord_):
+        return SimpleNamespace(sens="depenses", code=code, libelle=f"{code} {lib}", groupe="personnel", activite=act,
+                               valeurs={"initial": ini, "actuel": act_, "engage": eng, "ordonnance": ord_})
+    lignes = [ligne("90042200028", "629139", "Autres taxes sur salaires", 0, 4_131_651, 0, 0),
+              ligne("90042200028", "664320", "Cotisations CNPS", 2_000_000, 3_703_203, 1_000_000, 1_000_000),
+              ligne("90042200031", "664320", "Cotisations CNPS", 1_000_000, 1_000_000, 900_000, 900_000)]
+    sit = SimpleNamespace(lignes=lignes, lignes_de=lambda sens: [l for l in lignes if l.sens == sens],
+                          activites={"90042200028": "prendre en charge les charges fiscales et sociales",
+                                     "90042200031": "Assurer la gouvernance de l'établissement"})
+    acts = natures._activites_situation(sit)
+    assert [a["code"] for a in acts] == ["90042200028", "90042200031"]
+    assert acts[0]["libelle"] == "Prendre en charge les charges fiscales et sociales" and len(acts[0]["natures"]) == 2
+    cumul = {n["code"]: n for n in natures._depuis_situation(sit, "depenses")}
+    assert sum(n["actuel"] for a in acts for n in a["natures"]) == sum(n["actuel"] for n in cumul.values())
+    assert cumul["664320"]["activites"] == 2
+    r = natures.par_activite(acts, 3, {})
+    assert r[0]["actuel"] == 4_131_651 + 3_703_203 and r[0]["natures"][0]["code"] == "629139"  # triées par crédits
+    assert r[0]["natures"][0]["statut"] == "Non engagé" and r[0]["natures"][0]["variation"] == 4_131_651
+    assert r[1]["taux"] == 90.0
+    assert natures.analyser(natures._depuis_situation(sit, "depenses"), [], 3, {}, acts)["activites"][1]["code"] == "90042200031"
+
+
 def test_analyse_par_nature_economique():
     """Natures cumulées sur les activités, statuts, points d'attention et lecture (lignes de type SIGOBE)."""
     import types

@@ -59,6 +59,31 @@ def _depuis_situation(sit, sens: str) -> list[dict]:
     return sorted(out, key=lambda n: n["code"])
 
 
+def _activites_situation(sit) -> list[dict]:
+    """Dépenses par activité (SIGOBE) : pour chaque activité, son libellé et ses natures économiques."""
+    acts: dict[str, dict] = {}
+    for l in sit.lignes_de("depenses"):
+        if not l.activite or not RE_NATURE.match(l.code or ""):
+            continue
+        a = acts.setdefault(l.activite, {"code": l.activite, "libelle": (getattr(sit, "activites", {}) or {}).get(l.activite, ""),
+                                         "natures": {}})
+        n = a["natures"].setdefault(l.code, {"code": l.code, "libelle": _sans_code(l.code, l.libelle),
+                                             "categorie": l.groupe, "valeurs": {}})
+        for role, v in l.valeurs.items():
+            n["valeurs"][role] = n["valeurs"].get(role, 0.0) + v
+    out = []
+    for a in sorted(acts.values(), key=lambda a: a["code"]):
+        natures = []
+        for n in sorted(a["natures"].values(), key=lambda n: n["code"]):
+            v = n.pop("valeurs")
+            n.update(initial=v.get("initial"), actuel=v.get("actuel"), engage=v.get("engage"),
+                     realise=v.get("ordonnance", v.get("liquide")), paye=v.get("paye"))
+            natures.append(n)
+        lib = a["libelle"] or ""
+        out.append({"code": a["code"], "libelle": lib[:1].upper() + lib[1:], "natures": natures})
+    return out
+
+
 def _depuis_tableaux(tableaux, codes: tuple[str, ...], sens: str) -> list[dict]:
     """Lignes codées (6 chiffres) des tableaux du rapport, rattachées au groupe qui les précède."""
     from .situation import _code
@@ -89,8 +114,10 @@ def _depuis_tableaux(tableaux, codes: tuple[str, ...], sens: str) -> list[dict]:
 
 def extraire(res) -> dict:
     """Natures économiques d'un rapport analysé (enregistrées dans l'historique avec l'analyse)."""
-    out = {"source_depenses": "", "source_recettes": "", "depenses": [], "recettes": []}
+    out = {"source_depenses": "", "source_recettes": "", "depenses": [], "recettes": [], "activites": []}
     sit = res.situation if (res.rapprochement and res.situation and res.situation.lignes) else None
+    if sit:
+        out["activites"] = _activites_situation(sit)
     rapport = {"depenses": _depuis_tableaux(res.tableaux, ("T6", "T4"), "depenses"),
                "recettes": _depuis_tableaux(res.tableaux, ("T5", "T3"), "recettes")}
     for sens in ("depenses", "recettes"):
@@ -138,8 +165,26 @@ def _nb(n: int, mot: str, pluriel: str | None = None) -> str:
     return f"{n} {mot if n <= 1 else (pluriel or mot + 's')}"
 
 
-def analyser(depenses: list[dict], recettes: list[dict], rang: int, parametres: dict) -> dict:
-    """Statuts, totaux par catégorie, points d'attention et lecture rédigée."""
+def par_activite(activites: list[dict], rang: int, parametres: dict) -> list[dict]:
+    """Activités et leurs natures (statut, taux, modification des crédits), avec les totaux de chaque activité."""
+    out = []
+    for a in activites or []:
+        natures = []
+        for n in a.get("natures", []):
+            statut, couleur = statut_nature(n, rang, parametres)
+            actuel = n.get("actuel")
+            natures.append({**n, "statut": statut, "couleur": couleur, "taux": _taux(n.get("realise"), actuel),
+                            "variation": (actuel - n["initial"]) if actuel is not None and n.get("initial") is not None else None})
+        t = {k: sum(n.get(k) or 0 for n in natures) for k in ("initial", "actuel", "engage", "realise", "paye")}
+        out.append({**{k: v for k, v in a.items() if k != "natures"}, **t, "taux": _taux(t["realise"], t["actuel"]),
+                    "natures": sorted(natures, key=lambda n: -(n.get("actuel") or 0))})
+    return out
+
+
+def analyser(depenses: list[dict], recettes: list[dict], rang: int, parametres: dict,
+             activites: list[dict] | None = None) -> dict:
+    """Statuts, totaux par catégorie (et par activité, si la situation SIGOBE les donne), points d'attention et
+    lecture rédigée."""
     lignes = []
     for n in depenses:
         statut, couleur = statut_nature(n, rang, parametres)
@@ -229,6 +274,7 @@ def analyser(depenses: list[dict], recettes: list[dict], rang: int, parametres: 
     ordre = {"critique": 0, "attention": 1, "info": 2}
     points.sort(key=lambda p: ordre[p["niveau"]])
     return {"categories": categories, "total": total, "recettes": groupes_rec, "total_recettes": total_rec,
+            "activites": par_activite(activites, rang, parametres),
             "points": points, "lecture": _lecture(lignes, total, executees, non_eng, reduites, rec, total_rec),
             "natures": len([l for l in lignes if (l.get("actuel") or 0) > TOLERANCE]),
             "top": [{"code": l["code"], "libelle": l["libelle"], "actuel": l.get("actuel"), "engage": l.get("engage"),
