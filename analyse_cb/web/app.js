@@ -184,6 +184,15 @@ function brancherPeriode(rafraichir) {
 }
 /* EPN suivi : « Ensemble des EPN » ("") ou un EPN, commun aux pages et mémorisé sur ce poste. */
 function lireEpn() { try { return localStorage.getItem("epn") || ""; } catch (_) { return ""; } }
+/* Thème de l'interface (« Verre liquide » par défaut, « Classique »), mémorisé sur ce poste. */
+const THEMES = [["verre", "Verre liquide", "Panneaux translucides et dépolis sur fond dégradé"],
+  ["classique", "Classique", "Panneaux blancs sur fond uni"]];
+function lireTheme() { try { return localStorage.getItem("theme") || "verre"; } catch (_) { return "verre"; } }
+function appliquerTheme(t) { document.documentElement.dataset.theme = THEMES.some(([v]) => v === t) ? t : "verre"; }
+function choisirTheme(t) {
+  appliquerTheme(t);
+  try { localStorage.setItem("theme", t); } catch (_) { /* stockage indisponible */ }
+}
 function choisirEpn(cle) {
   etat.epn = cle || "";
   try { localStorage.setItem("epn", etat.epn); } catch (_) { /* stockage indisponible */ }
@@ -1596,6 +1605,9 @@ async function pageParametres() {
         <div style="display:flex;gap:16px;align-items:center;margin-top:14px"><div class="apercu-logo" id="apercu-logo"></div>
         <div><div style="font-weight:600">Logo affiché dans la barre latérale</div><div class="aide" style="margin:2px 0 8px">Image PNG, JPG ou SVG (logo officiel de l'institution). Sans logo, l'icône de l'application est affichée.</div>
         <div style="display:flex;gap:8px"><button class="bouton" id="choisir-logo">${icone("depot")}Choisir une image</button><button class="bouton" id="retirer-logo">Retirer</button></div><div id="depot-logo" hidden></div></div></div></div>
+      <div class="panneau section-param"><h2>${icone("parametres")}Apparence</h2><div class="choix-theme">${THEMES.map(([v, l, d]) =>
+        `<label class="carte-theme ${lireTheme() === v ? "actif" : ""}"><input type="radio" name="theme" value="${v}" ${lireTheme() === v ? "checked" : ""}><span class="apercu-theme ${v}"></span><b>${l}</b><span class="aide">${d}</span></label>`).join("")}</div>
+        <p class="aide" style="margin:8px 0 0">Appliqué immédiatement et mémorisé sur ce poste.</p></div>
       <div class="panneau section-param"><h2>${icone("dossier")}Analyse</h2>
         <div class="champ"><label for="sortie-param">Dossier des résultats</label><input id="sortie-param" value="${esc(p.sortie)}"></div>
         <div class="champ" style="margin-top:12px"><label for="format-fichier">Fichier d'analyse produit pour chaque rapport</label>
@@ -1630,6 +1642,10 @@ async function pageParametres() {
   document.getElementById("choisir-logo").onclick = () => document.getElementById("zone-logo").click();
   document.getElementById("retirer-logo").onclick = async () => { await post("/api/supprimer_logo"); await majEnvironnement(); majLogo(); };
   document.querySelectorAll("[data-ouvrir]").forEach(b => b.onclick = () => post("/api/ouvrir", { quoi: b.dataset.ouvrir }).catch(err => toast(err.message, "erreur")));
+  document.querySelectorAll('input[name="theme"]').forEach(r => r.onchange = () => {
+    choisirTheme(r.value);
+    document.querySelectorAll(".carte-theme").forEach(c => c.classList.toggle("actif", c.contains(r)));
+  });
   document.getElementById("enregistrer").onclick = async () => {
     const data = { sortie: document.getElementById("sortie-param").value,
       analyse: { validation_directe: document.getElementById("validation").checked, format_fichier: document.getElementById("format-fichier").value } };
@@ -1915,6 +1931,7 @@ document.addEventListener("drop", e => e.preventDefault());
 document.addEventListener("keydown", e => { if (e.key === "Escape") fermerTiroir(); });
 document.getElementById("voile").onclick = fermerTiroir;
 window.addEventListener("hashchange", router);
+appliquerTheme(lireTheme());
 construireNav();
 etat.epn = lireEpn();
 presence();
