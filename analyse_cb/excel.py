@@ -334,8 +334,9 @@ def suite_a_donner(res: ResultatAnalyse) -> str:
     puces = "\n".join(f"• {d}{'.' if i == len(demandes) - 1 else ' ;'}" for i, d in enumerate(demandes))
     semaines = int(params.get("delai_revision_semaines", 2) or 2)
     if a_reviser:
-        texte = (f"Compte tenu de ces insuffisances, sur la forme ({res.score_forme:.0f} % de conformité) comme sur le fond "
-                 f"({res.nb_anomalies_majeures} anomalies majeures), le rapport est retourné au Contrôleur Budgétaire "
+        n = res.nb_anomalies_majeures
+        texte = (f"Compte tenu de ces insuffisances, sur la forme comme sur le fond ({nombre(n, True)} "
+                 f"anomalie{'s' if n > 1 else ''} majeure{'s' if n > 1 else ''}), le rapport est retourné au Contrôleur Budgétaire "
                  f"pour révision dans un délai de {nombre(semaines, True)} semaine{'s' if semaines > 1 else ''}."
                  + ("\nIl lui est demandé de :\n" + puces if demandes else ""))
     else:

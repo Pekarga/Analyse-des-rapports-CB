@@ -1371,6 +1371,12 @@ def test_redaction_fiche_analytique(res_anomalies_ref, res_conforme_ref):
     assert suite.split("\n")[-1].startswith("Les difficultés soulevées par le CB") or not res.difficultes.get("difficultes")
     # rapport conforme : validé, sans le mot « retourné » (qui signale le retour au CB)
     assert "retourné" not in suite_a_donner(res_conforme_ref) and suite_a_donner(res_conforme_ref).startswith("Le rapport est validé")
+    # pas de pourcentage dans les appréciations : mentions qualitatives (satisfaisant, passable…)
+    from analyse_cb.redaction import appreciation_forme
+    for r in (res, res_conforme_ref):
+        for texte in (appreciation_forme(r), appreciation_fond(r), appreciation_generale(r), suite_a_donner(r)):
+            assert "%" not in texte, texte
+    assert "sur la forme" in gen.split("\n")[1] and "sur le fond" in gen.split("\n")[1]
     # texte réglementaire paramétrable
     res.parametres.setdefault("redaction", {})["regime_financier"] = "décret n°X portant régime financier"
     try:

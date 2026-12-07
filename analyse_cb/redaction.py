@@ -361,7 +361,7 @@ def appreciation_forme(res) -> str:
     # Préambule
     p1 = (f"Le rapport du Contrôleur Budgétaire auprès de {_epn(res)} {periode_pour(res)} "
           f"a été examiné au regard du canevas fixé par la {reference_canevas()}. "
-          f"Le taux de conformité de la forme est de {res.score_forme:.0f} % ; l'appréciation est {_mention(res, res.score_forme)}.")
+          f"Sur la forme, l'appréciation est {_mention(res, res.score_forme)}.")
     canevas, detail = res.canevas_en_vigueur
     nouvelles_codes = [c for c in ("performance", "risques") if c in lignes and lignes[c].statut == NON_CONFORME
                        and not s[c].trouvee]
@@ -523,7 +523,12 @@ def appreciation_forme(res) -> str:
 
 
 # ------------------------------------------------------------------ fond
+def _est_taux(c) -> bool:
+    return c.controle.startswith("Taux") or "%" in f"{c.constate}{c.attendu}"
+
+
 def _ex_calcul(c) -> str:
+    """Exemple d'erreur de calcul ; un taux est cité sans valeur (pas de pourcentage dans les appréciations)."""
     colonne = re.search(r"\(colonne ([^)]+)\)", c.message)
     m = re.match(r"^Tableau (\d+)", c.tableau or "")
     ou = f"Au tableau n°{m.group(1)}" if m else f"Au tableau {c.tableau}"
@@ -531,6 +536,8 @@ def _ex_calcul(c) -> str:
             f"la ligne « {c.ligne} »" + (f" ({colonne.group(1)})" if colonne else "") if c.ligne else "un montant")
     unite = lambda v: f"{v} FCFA" if re.search(r"\d{3}$", v or "") else v  # noqa: E731
     base = "la somme des lignes donne" if c.controle.startswith(("Total", "Sous-total")) else "le recalcul donne"
+    if _est_taux(c):
+        return f"{ou}, par exemple, le taux {_de_article(quoi)} est mal calculé."
     return f"{ou}, par exemple, {quoi} est arrêté à {unite(c.constate)}, alors que {base} {unite(c.attendu)}."
 
 
@@ -547,8 +554,8 @@ def appreciation_fond(res) -> str:
     cs = res.constats
     majeures = [c for c in cs if c.gravite == "Majeure"]
     paragraphes = []
-    p = (f"Sur le fond, le niveau de fiabilité et de cohérence est {_mention(res, res.score_fond, masculin=True)} : "
-         f"{res.score_fond:.0f} % des points vérifiables." if res.score_fond is not None
+    p = (f"Sur le fond, le niveau de fiabilité et de cohérence est {_mention(res, res.score_fond, masculin=True)}."
+         if res.score_fond is not None
          else "Sur le fond, aucun point n'a pu être vérifié de manière automatique.")
     p += (f" Les contrôles ont relevé {nombre(len(cs), True)} anomalies, dont {nombre(len(majeures), True)} majeures, "
           "détaillées à l'onglet « Contrôles automatiques »." if cs else " Les contrôles n'ont relevé aucune anomalie.")
@@ -577,7 +584,8 @@ def appreciation_fond(res) -> str:
             (r"^Variation", "variations"), (r"^Montant actuel", "montants après modification"))
             if any(re.search(motif, c.controle) for c in calc)]
         principaux = [c for c in calc if c.gravite == "Majeure" and not c.tableau.startswith("«")] or calc
-        exemple = max(principaux, key=lambda c: (bool(re.search(r"colonne (réalisation|prises en charge|recouvrement)", c.message)),
+        exemple = max(principaux, key=lambda c: (not _est_taux(c),
+                                                 bool(re.search(r"colonne (réalisation|prises en charge|recouvrement)", c.message)),
                                                  _ecart_num(c)))
         p = (f"Les tableaux comportent {nombre(len(calc), True)} erreurs de calcul ({', '.join(types)}). {_ex_calcul(exemple)}")
         signes = any(c.controle.startswith("Signe") for c in res.tableaux.constats)
@@ -687,10 +695,11 @@ def appreciation_generale(res) -> str:
           f"de gestion portant sur l'exécution du budget octroyé à l'EPN, conformément au {regime_financier(res)}."
           + (" Il y présente les difficultés auxquelles il est confronté et les solutions qu'il propose."
              if difficultes or solutions else ""))
-    p1 = (f"Le rapport est {_mention(res, res.score_forme, True)} "
-          f"sur la forme ({res.score_forme:.0f} % de conformité au canevas)"
-          + (f" et {_mention(res, res.score_fond, True)} sur le fond ({res.score_fond:.0f} % des points vérifiables)."
-             if res.score_fond is not None else "."))
+    m_forme = _mention(res, res.score_forme, True)
+    m_fond = _mention(res, res.score_fond, True) if res.score_fond is not None else None
+    p1 = (f"Le rapport est {m_forme} sur la forme comme sur le fond." if m_fond == m_forme
+          else f"Le rapport est {m_forme} sur la forme et {m_fond} sur le fond." if m_fond
+          else f"Le rapport est {m_forme} sur la forme.")
     e = res.ecart_jours
     limite = f"{res.date_limite:%d/%m/%Y}"
     recu = f"{res.infos.date_reception:%d/%m/%Y}" if res.infos.date_reception else ""
@@ -727,8 +736,7 @@ def appreciation_generale(res) -> str:
     po = ("Observations relatives à la forme :\n" + pf + "\nObservations relatives au fond :\n"
           + (f"Au fond, on remarque que {enumerer(morceaux)}." if morceaux
              else "Toutes les rubriques attendues sont traitées et suffisamment développées.")
-          + (f" Les données sont fiables et cohérentes à {res.score_fond:.0f} % des points vérifiables."
-             if res.score_fond is not None else ""))
+          + (f" Le niveau de fiabilité et de cohérence des données est {m_fond}." if m_fond else ""))
 
     forts = []
     if res.score_forme >= 90:
