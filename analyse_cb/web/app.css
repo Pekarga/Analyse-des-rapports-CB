@@ -505,7 +505,8 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; backg
    Choix du thème : Paramètres > Général > Apparence (mémorisé sur ce poste). */
 :root[data-theme="verre"] {
   --fond: #e8eef8;
-  --carte: rgba(255, 255, 255, .58);
+  --carte: rgba(255, 255, 255, .64);
+  --gris: #5a6679;  /* texte secondaire : contraste ≥ 4,5:1 sur le verre */
   --trait: rgba(15, 30, 54, .08);
   --trait-fort: rgba(15, 30, 54, .15);
   --rayon: 18px;
@@ -531,7 +532,7 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; backg
 [data-theme="verre"] .nav a { border-radius: 12px; }
 [data-theme="verre"] .nav a:hover { background: rgba(255, 255, 255, .10); }
 [data-theme="verre"] .nav a.actif {
-  background: linear-gradient(180deg, rgba(77, 150, 255, .95), rgba(21, 101, 216, .9));
+  background: linear-gradient(180deg, rgba(36, 112, 228, .96), rgba(18, 84, 189, .94));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 6px 16px rgba(5, 30, 80, .35);
 }
 [data-theme="verre"] .profil { border-radius: 14px; background: rgba(255, 255, 255, .07); border-color: rgba(255, 255, 255, .16); }
@@ -541,6 +542,8 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; backg
   background: var(--carte); border: var(--verre-bord); box-shadow: var(--ombre);
   backdrop-filter: var(--verre-flou); -webkit-backdrop-filter: var(--verre-flou);
 }
+/* contenu (tableaux, textes) : verre plus dense, le verre le plus léger est réservé à la navigation et aux contrôles */
+[data-theme="verre"] .panneau { background: rgba(255, 255, 255, .74); }
 [data-theme="verre"] .suivi { border-left-width: 4px; }
 [data-theme="verre"] .suivi.vert { border-left-color: var(--vert); } [data-theme="verre"] .suivi.orange { border-left-color: var(--orange); }
 [data-theme="verre"] .suivi.rouge { border-left-color: var(--rouge); }
@@ -555,17 +558,17 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; backg
 }
 [data-theme="verre"] .bouton:hover { background: rgba(255, 255, 255, .82); }
 [data-theme="verre"] .bouton.primaire {
-  background: linear-gradient(180deg, #4b95ff 0%, #1565d8 100%); color: #fff; border-color: rgba(255, 255, 255, .35);
+  background: linear-gradient(180deg, #2470e4 0%, #1254bd 100%); color: #fff; border-color: rgba(255, 255, 255, .35);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 8px 18px rgba(21, 101, 216, .32);
 }
-[data-theme="verre"] .bouton.primaire:hover { background: linear-gradient(180deg, #3c88f5 0%, #0f56bd 100%); }
+[data-theme="verre"] .bouton.primaire:hover { background: linear-gradient(180deg, #1d63cf 0%, #0e48a3 100%); }
 [data-theme="verre"] .bouton.danger { color: var(--rouge); }
 [data-theme="verre"] .onglets button {
   background: rgba(255, 255, 255, .55); border: 1px solid rgba(255, 255, 255, .8); border-radius: 999px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 1px 4px rgba(31, 56, 104, .08);
 }
 [data-theme="verre"] .onglets button.actif {
-  background: linear-gradient(180deg, #4b95ff 0%, #1565d8 100%); border-color: rgba(255, 255, 255, .35); color: #fff;
+  background: linear-gradient(180deg, #2470e4 0%, #1254bd 100%); border-color: rgba(255, 255, 255, .35); color: #fff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 4px 12px rgba(21, 101, 216, .28);
 }
 [data-theme="verre"] .champ input, [data-theme="verre"] .champ select, [data-theme="verre"] td input, [data-theme="verre"] td select,
@@ -604,3 +607,27 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; backg
 .apercu-theme.verre { background: radial-gradient(120px 60px at 30% 0%, #c5dbff, transparent), radial-gradient(120px 70px at 100% 100%, #e4dcff, transparent), #eef3fb; }
 .apercu-theme.verre::before { background: linear-gradient(180deg, rgba(16,40,74,.85), rgba(22,53,100,.75)); }
 .apercu-theme.verre::after { background: rgba(255,255,255,.6); border: 1px solid rgba(255,255,255,.85); border-radius: 10px; box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(31,56,104,.14); }
+
+/* ----------------------------------------------------------- accessibilité (tous thèmes) */
+/* repère de focus visible au clavier sur chaque élément interactif */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--bleu); outline-offset: 2px; }
+.barre :where(a, button):focus-visible { outline-color: #fff; }
+tr.cliquable:focus-visible { outline-offset: -2px; }
+tr.cliquable:focus-visible td { background: var(--bleu-clair); }
+/* préférence « réduire les animations » */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+/* préférence « réduire la transparence » (Windows : effets de transparence désactivés) : verre rendu opaque */
+@media (prefers-reduced-transparency: reduce) {
+  [data-theme="verre"] .panneau, [data-theme="verre"] .kpi, [data-theme="verre"] .suivi, [data-theme="verre"] .carte-epn,
+  [data-theme="verre"] .choix-periode, [data-theme="verre"] .bouton, [data-theme="verre"] .onglets button, [data-theme="verre"] .tiroir,
+  [data-theme="verre"] .toast, [data-theme="verre"] .barre, [data-theme="verre"] .voile {
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  :root[data-theme="verre"] { --carte: #ffffff; }
+  [data-theme="verre"] .panneau, [data-theme="verre"] .bouton, [data-theme="verre"] .onglets button:not(.actif) { background: #fff; }
+  [data-theme="verre"] .barre { background: var(--marine); }
+  [data-theme="verre"] .tiroir { background: #eef3fb; }
+  [data-theme="verre"] .toast { background: var(--marine); }
+}

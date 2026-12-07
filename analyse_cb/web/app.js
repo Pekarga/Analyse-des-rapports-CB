@@ -93,7 +93,7 @@ const PAGES = [
 ];
 function construireNav() {
   document.getElementById("nav").innerHTML = PAGES.map(([id, lib, ic]) =>
-    `<a href="#/${id}" data-page="${id}" title="${lib}">${icone(ic)}<span>${lib}</span>${id === "alertes" ? '<span class="badge" id="badge" hidden></span>' : ""}</a>`).join("");
+    `<a href="#/${id}" data-page="${id}" title="${lib}" aria-label="${lib}">${icone(ic)}<span>${lib}</span>${id === "alertes" ? '<span class="badge" id="badge" hidden></span>' : ""}</a>`).join("");
   document.getElementById("quitter").innerHTML = icone("quitter") + "<span>Quitter l'application</span>";
   document.getElementById("quitter").onclick = quitter;
 }
@@ -473,7 +473,7 @@ async function pageTableau() {
 
   const tot = d.kpi;
   const ecartHtml = v => v == null ? "—" : signe(v, nf0.format(Math.round(Math.abs(v))));
-  const ligneHtml = (l, parEpn) => `<tr ${parEpn ? `class="cliquable" data-epn="${esc(l.epn_cle)}" title="Afficher le tableau de bord de cet EPN"` : ""}>
+  const ligneHtml = (l, parEpn) => `<tr ${parEpn ? `class="cliquable" tabindex="0" data-epn="${esc(l.epn_cle)}" title="Afficher le tableau de bord de cet EPN"` : ""}>
       <td class="texte"><b>${esc(parEpn ? l.court : l.libelle)}</b><div class="sous-ligne">${esc(parEpn ? l.tutelle : `${l.epn} EPN`)}</div></td>
       <td>${montant(l.credits, u, false)}</td><td>${montant(l.execution, u, false)}</td>
       <td class="${l.statut === "OK" ? "taux-ok" : l.statut === "Non renseigné" ? "" : "taux-ko"}">${pct(l.taux)}</td>
@@ -643,7 +643,7 @@ async function ficheEpn(cle) {
 /* Suppression d'une analyse : retirée de l'historique (tableau de bord, comparaisons, fiche de l'EPN) ; les fichiers
    d'analyse Word et Excel et la copie du rapport restent dans leur dossier. */
 function boutonSupprimer(id) {
-  return `<button class="bouton petit danger supprimer-analyse" type="button" data-supprimer-analyse="${id}" title="Supprimer cette analyse">${icone("corbeille")}<span>Supprimer</span></button>`;
+  return `<button class="bouton petit danger supprimer-analyse" type="button" data-supprimer-analyse="${id}" title="Supprimer cette analyse" aria-label="Supprimer cette analyse">${icone("corbeille")}<span>Supprimer</span></button>`;
 }
 async function supprimerAnalyse(id, info) {
   const nom = info ? [info.epn, info.periode].filter(Boolean).join(" – ") : "";
@@ -776,7 +776,7 @@ function listeDsHtml(elements, categories, avecEpn) {
       const lignes = avecEpn ? regrouperDs(g.items) : g.items;
       const compte = lignes.length === g.items.length ? `(${g.items.length})` : `(${lignes.length} · ${g.items.length} mentions)`;
       return `<div class="groupe-ds"><div class="cat-ds">${esc(g.libelle)} <span>${compte}</span></div><ul>${lignes.map((e, i) =>
-        `<li class="${i >= 3 && avecEpn ? "masque" : ""}" ${avecEpn ? `data-id="${e.epns[0].id}" title="Voir l'analyse du rapport"` : ""}><span class="texte-ds">${insecable(avecEpn ? tronquer(e.texte, 280) : e.texte)}</span>${avecEpn
+        `<li class="${i >= 3 && avecEpn ? "masque" : ""}" ${avecEpn ? `data-id="${e.epns[0].id}" tabindex="0" title="Voir l'analyse du rapport"` : ""}><span class="texte-ds">${insecable(avecEpn ? tronquer(e.texte, 280) : e.texte)}</span>${avecEpn
           ? `<span class="epns-ds">${e.epns.length > 1 ? `<span class="nb-ds">${e.epns.length} EPN</span>` : ""}${e.epns.map(x => `<span class="epn-ds" data-id="${x.id}" title="Voir l'analyse du rapport de ${esc(x.court)}">${esc(x.court)}</span>`).join("")}</span>` : ""}</li>`).join("")}</ul>
       ${avecEpn && lignes.length > 3 ? `<button class="lien voir-plus" type="button">${lignes.length === 4 ? "Voir le quatrième" : `Voir les ${lignes.length - 3} autres`}</button>` : ""}</div>`;
     }).join("");
@@ -1502,7 +1502,7 @@ async function pageRapports() {
   const remplir = () => {
     const per = document.getElementById("filtre-periode").value, q = document.getElementById("recherche").value.toLowerCase();
     const rows = d.rapports.filter(r => (!per || r.periode_cle === per) && (!q || `${r.epn} ${r.controleur} ${r.tutelle}`.toLowerCase().includes(q)));
-    document.querySelector("#table-rapports tbody").innerHTML = rows.map(r => `<tr class="cliquable" data-id="${r.id}">
+    document.querySelector("#table-rapports tbody").innerHTML = rows.map(r => `<tr class="cliquable" tabindex="0" data-id="${r.id}">
       <td class="texte"><b>${esc(r.epn)}</b><div style="color:#6b778a;font-size:12px">${esc(r.tutelle)}</div></td><td class="centre">${esc(r.periode)}</td>
       <td class="texte">${esc(r.controleur || "—")}</td><td class="centre">${dateFr(r.date_limite)}</td><td class="centre">${dateFr(r.date_reception)}</td>
       <td class="centre">${r.ecart_jours == null ? "—" : r.ecart_jours > 0 ? statutHtml(`+${r.ecart_jours} j`, "rouge") : statutHtml("Dans les délais", "vert")}</td>
@@ -1928,7 +1928,14 @@ function pageAPropos() {
 /* ------------------------------------------------------------------ démarrage */
 document.addEventListener("dragover", e => e.preventDefault());
 document.addEventListener("drop", e => e.preventDefault());
-document.addEventListener("keydown", e => { if (e.key === "Escape") fermerTiroir(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") fermerTiroir();
+  // lignes et éléments cliquables atteints au clavier : Entrée ou Espace les activent
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("tr.cliquable[tabindex], .ds li[tabindex]")) {
+    e.preventDefault();
+    e.target.click();
+  }
+});
 document.getElementById("voile").onclick = fermerTiroir;
 window.addEventListener("hashchange", router);
 appliquerTheme(lireTheme());
