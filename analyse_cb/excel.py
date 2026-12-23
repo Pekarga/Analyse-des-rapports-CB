@@ -13,6 +13,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from . import __version__
 from .analyse import (A_APPRECIER, A_VERIFIER, COHERENT, CONFORME, FIABLE, INCOHERENT, NON_APPLICABLE,
                       NON_CONFORME, NON_FIABLE, NON_RENSEIGNE, SANS_OBJET, RACINE, ResultatAnalyse)
 from .controles import CATEGORIES
@@ -140,7 +141,7 @@ def remplir_modele(res: ResultatAnalyse, sortie: str | Path, modele: str | Path 
         entete = _mention(res)
         ws[f"A{ligne_mention}"].value = ((entete + " – " if entete else "") + f"Rapport analysé : {res.doc.chemin.name}"
                                          + (" (document scanné)" if res.doc.ocr else "")
-                                         + f" – analyse du {date.today():%d/%m/%Y}")
+                                         + f" – analyse du {date.today():%d/%m/%Y} (version {__version__})")
         ws[f"A{ligne_mention}"].font = POLICE_AUTO
 
     # ---------------------------------------------------------------- libellés du modèle de la DCB corrigés

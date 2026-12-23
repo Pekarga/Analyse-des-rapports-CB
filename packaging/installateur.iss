@@ -24,6 +24,9 @@ UninstallDisplayIcon={app}\AnalyseRapportsCB.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; Une version encore ouverte est fermée pendant la mise à jour
+CloseApplications=force
+RestartApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 

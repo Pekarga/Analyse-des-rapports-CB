@@ -234,8 +234,15 @@ class AnalyseStructure:
         absents = []
         connus = vocabulaire(self.doc.texte_complet, *(r.libelle for r in RUBRIQUES)) if self.doc.ocr else set()
         self.sommaire_illisibles = 0
+        illisibles = {e for e in entrees if illisible(e, connus)} if self.doc.ocr else set()
+        if not self.doc.ocr and self.doc.chemin.suffix.lower() == ".pdf":
+            # PDF issu d'un scanner qui a ajouté lui-même son texte : plusieurs lignes sans aucun mot connu
+            connus = vocabulaire(self.doc.texte_complet, *(r.libelle for r in RUBRIQUES))
+            illisibles = {e for e in entrees if not vocabulaire(e) & connus}
+            if len(illisibles) < 2:
+                illisibles = set()
         for e in entrees:
-            if self.doc.ocr and illisible(e, connus):
+            if e in illisibles:
                 self.sommaire_illisibles += 1
                 continue
             # Rubrique du canevas traitée dans le rapport, sous un intitulé un peu différent

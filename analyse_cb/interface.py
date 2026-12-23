@@ -189,16 +189,40 @@ def _fichier_instance() -> Path:
 
 
 def instance_active() -> str:
-    """Adresse de l'instance déjà ouverte de l'application, s'il y en a une qui répond."""
+    """Adresse de l'instance déjà ouverte de l'application, si elle répond et si elle est de la même version.
+
+    Une autre version restée ouverte est fermée (sauf si une analyse y est en cours) : sans cela, l'application
+    mise à jour afficherait l'ancienne version et produirait les anciens résultats.
+    """
     try:
         url = json.loads(_fichier_instance().read_text(encoding="utf-8"))["url"]
         jeton = url.split("jeton=", 1)[1]
         base = url.split("/?", 1)[0]
-        req = urllib.request.Request(base + "/api/parametres", headers={"X-Jeton": jeton})
+        req = urllib.request.Request(base + "/api/etat", headers={"X-Jeton": jeton})
         with urllib.request.urlopen(req, timeout=3) as r:  # noqa: S310 - adresse locale
-            return url if r.status == 200 else ""
+            etat = json.loads(r.read())
     except Exception:
         return ""
+    if etat.get("version") == __version__:
+        return url
+    JOURNAL.info("Version %s encore ouverte, version %s lancée.", etat.get("version"), __version__)
+    if not etat.get("en_cours"):
+        _fermer_instance(base, jeton)
+    return ""
+
+
+def _fermer_instance(base: str, jeton: str, delai: float = 10) -> None:
+    """Demande à une autre version de l'application de se fermer, et attend qu'elle ne réponde plus."""
+    try:
+        req = urllib.request.Request(base + "/api/quitter", data=b"{}", method="POST",
+                                     headers={"X-Jeton": jeton, "Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=3).close()  # noqa: S310 - adresse locale
+        fin = time.monotonic() + delai
+        while time.monotonic() < fin:
+            urllib.request.urlopen(base + "/", timeout=1).close()  # noqa: S310 - adresse locale
+            time.sleep(0.3)
+    except Exception:
+        pass  # elle ne répond plus : fermée
 
 
 def _enregistrer_instance(serveur) -> None:

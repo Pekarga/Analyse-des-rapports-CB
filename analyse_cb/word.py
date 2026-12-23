@@ -21,6 +21,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+from . import __version__
 from .analyse import (A_APPRECIER, A_VERIFIER, COHERENT, CONFORME, FIABLE, INCOHERENT, NON_APPLICABLE,
                       NON_CONFORME, NON_FIABLE, NON_RENSEIGNE, SANS_OBJET)
 from .texte import normaliser
@@ -394,7 +395,7 @@ def _ecrire_grille(doc, res, plan, avec_identification: bool) -> None:
     mention = _mention(res)
     p = doc.add_paragraph()
     r = p.add_run((mention + " – " if mention else "") + f"Rapport analysé : {res.doc.chemin.name}"
-                  + (" (document scanné)" if res.doc.ocr else "") + f" – analyse du {date.today():%d/%m/%Y}")
+                  + (" (document scanné)" if res.doc.ocr else "") + f" – analyse du {date.today():%d/%m/%Y} (version {__version__})")
     r.italic = True
     r.font.size = Pt(8.5)
     r.font.color.rgb = RGBColor.from_string(BLEU_FONCE)

@@ -1579,3 +1579,55 @@ def test_rapport_conforme_scanne_sans_fausse_anomalie(rapports, tmp_path, monkey
     assert "retourné" not in suite_a_donner(res)
     # La signature d'un scan se contrôle sur l'original : elle n'est pas reprochée au CB
     assert statut(res, "signature") == "À vérifier" and "dater et signer" not in suite_a_donner(res)
+
+
+def test_ancienne_version_ouverte_fermee(tmp_path, monkeypatch):
+    """La nouvelle version ne doit pas rejoindre une ancienne version restée ouverte."""
+    import threading
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    from analyse_cb import interface, serveur
+    s = serveur.Serveur().demarrer()
+    interface._enregistrer_instance(s)
+    try:
+        assert interface.instance_active() == s.url  # même version : même instance
+        assert not s.app.quitter.is_set()
+        monkeypatch.setattr(serveur, "__version__", "3.14.1")
+        s.app.travail = {"en_cours": True}
+        assert interface.instance_active() == "" and not s.app.quitter.is_set()  # analyse en cours : pas interrompue
+        s.app.travail = None
+        arret = threading.Thread(target=lambda: (s.app.quitter.wait(10), s.arreter()), daemon=True)
+        arret.start()
+        assert interface.instance_active() == ""
+        assert s.app.quitter.is_set()
+        arret.join(10)
+        assert not arret.is_alive()
+    finally:
+        s.app.quitter.set()
+
+
+@pytest.mark.parametrize("ocr", [True, False])
+def test_sommaire_illisible_du_caci(rapports, tmp_path, monkeypatch, ocr):
+    """Lignes de sommaire mal lues, par l'OCR de l'outil ou par celui du scanner (texte caché du PDF)."""
+    import analyse_cb.analyse as module
+    from analyse_cb.lecture import Bloc
+    from analyse_cb.redaction import appreciation_forme
+    from analyse_cb.word import rediger_word
+    from docx import Document
+    lire = module.lire_rapport
+
+    def lire_scan(chemin):
+        doc = lire(chemin)
+        doc.ocr, doc.chemin = ocr, Path("rapport.pdf")
+        lignes = ["Analyse des Ratios de Gestion", "Puf PRENONS. 10 rs vomismanensennaten 288 KES fanevoer meummse",
+                  "Contrdle fitèrne DUCOEUAÏNC", "CON OS dP GOSÜOIL", "Situation du patrimoine. <"]
+        doc.blocs[1:1] = [Bloc(0, "p", t, sommaire=True) for t in lignes]
+        for i, b in enumerate(doc.blocs):
+            b.index = i
+        return doc
+    monkeypatch.setattr(module, "lire_rapport", lire_scan)
+    res = analyser(rapports["conforme"], InfosRapport(date_reception=date(2099, 7, 10)))
+    texte = appreciation_forme(res) + next(l.redige for l in res.forme if l.code == "sommaire")
+    assert not re.search(r"PRENONS|fitèrne|GOS|patrimoine\. <|Ratios de Gestion", texte), texte
+    from analyse_cb import __version__
+    sortie = Document(rediger_word(res, tmp_path / "a.docx"))
+    assert any(f"(version {__version__})" in p.text for p in sortie.paragraphs)
