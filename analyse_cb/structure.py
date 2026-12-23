@@ -5,8 +5,9 @@ import difflib
 import re
 from dataclasses import dataclass, field
 
-from .canevas import RUBRIQUES, Rubrique
+from .canevas import RUBRIQUES, TABLEAU_PAR_CODE, Rubrique
 from .lecture import RE_LEGENDE, Bloc, DocumentRapport
+from .scan import illisible, vocabulaire
 from .texte import extrait, nb_mots, normaliser
 
 RE_NUMEROTATION = re.compile(r"^\s*(([IVXLivxl1]{1,5}|\d{1,2}|[A-H])(\.\d[\d.]*\s*[-.)]?\s*|[.\-)]\s*)|[-•●▪➢•*]\s*)+")
@@ -16,18 +17,22 @@ RE_NUMEROTATION = re.compile(r"^\s*(([IVXLivxl1]{1,5}|\d{1,2}|[A-H])(\.\d[\d.]*\
 VIA_PARENT = {"dispositifs_controle": ("controle_interne", "controle_gestion"),
               "difficultes_suggestions": ("difficultes", "suggestions"),
               "gouvernance": ("coges", "comite_tresorerie")}
+# Rubriques que les tableaux du canevas suffisent à traiter
+TABLEAUX_RUBRIQUES = {"pres_generale": ("T1", "T2"), "pres_ressources": ("T3",), "pres_emplois": ("T4",),
+                      "exec_recettes": ("T5",), "exec_depenses": ("T6",), "differes_rejets": ("T7", "T8")}
 
 
 @dataclass
 class Detection:
     rubrique: Rubrique
-    mode: str | None = None  # "titre", "texte" ou None (absente)
+    mode: str | None = None  # "titre", "texte", "tableau" (tableau sans commentaire) ou None (absente)
     titre: str = ""
     debut: int | None = None  # index du bloc de titre (ou du premier paragraphe trouvé)
     fin: int | None = None
     texte: str = ""
     nb_mots: int = 0
     paragraphes: list[int] = field(default_factory=list)
+    tableaux: list[int] = field(default_factory=list)  # n° des tableaux du canevas qui traitent la rubrique
     via_parent: str = ""  # sous-partie traitée sous le titre de sa partie (titre de la partie)
 
     @property
@@ -59,6 +64,7 @@ class AnalyseStructure:
                        if b.candidat_titre and not RE_LEGENDE.match(b.texte)
                        and not normaliser(b.texte).startswith("source")]
         self.detections: dict[str, Detection] = {}
+        self.sommaire_illisibles = 0  # entrées du sommaire que l'OCR n'a pas su lire
         self.sommaire_absents: list[str] = []  # entrées du sommaire / plan sans développement (texte d'origine)
         self._analyser()
 
@@ -152,6 +158,24 @@ class AnalyseStructure:
                 det.fin = det.paragraphes[-1] + 1
             det.nb_mots = nb_mots(det.texte)
 
+    def completer_par_tableaux(self, par_code: dict) -> None:
+        """Une rubrique sans texte n'est ni absente ni vide si un tableau renseigné la traite : tableau du canevas
+        qui lui correspond, ou tableau placé sous son titre."""
+        for code, det in self.detections.items():
+            if det.trouvee and not (det.mode == "titre" and det.nb_mots == 0):
+                continue
+            remplis = [c for c in TABLEAUX_RUBRIQUES.get(code, ())
+                       if c in par_code and any(l.valeurs for l in par_code[c].lignes)]
+            blocs = [par_code[c].bloc.index for c in remplis]
+            if not blocs and det.mode == "titre":
+                blocs = [b.index for b in self.doc.blocs[det.debut + 1:det.fin] if b.type == "tableau"
+                         and sum(1 for l in b.lignes[1:] if sum(bool((x or "").strip()) for x in l) >= 2)]
+            if not blocs:
+                continue
+            det.mode, det.tableaux = "tableau", sorted(TABLEAU_PAR_CODE[c].numero for c in remplis)
+            if det.debut is None:
+                det.debut, det.fin = blocs[0], blocs[0] + 1
+
     def _calculer_fins(self, detections: list[Detection], debut: int, fin: int) -> None:
         """La fin d'une section = le prochain titre détecté (toutes rubriques confondues) ou la fin du parent."""
         tous_titres = sorted({d.debut for d in self.detections.values() if d.mode == "titre"})
@@ -178,7 +202,7 @@ class AnalyseStructure:
         """Rubrique la plus fine contenant le bloc donné."""
         meilleure = None
         for d in self.detections.values():
-            if d.mode == "titre" and d.debut <= index < (d.fin or 0):
+            if d.titre and d.debut is not None and d.debut <= index < (d.fin or 0):
                 if meilleure is None or d.rubrique.niveau >= meilleure.rubrique.niveau:
                     meilleure = d
         return meilleure.rubrique.code if meilleure else None
@@ -208,7 +232,15 @@ class AnalyseStructure:
             return "Non conforme", "Aucune table des matières (sommaire) n'a été détectée dans le rapport."
         titres_corps = [normaliser(_sans_numero(b.texte)) for b in self.titres]
         absents = []
+        connus = vocabulaire(self.doc.texte_complet, *(r.libelle for r in RUBRIQUES)) if self.doc.ocr else set()
+        self.sommaire_illisibles = 0
         for e in entrees:
+            if self.doc.ocr and illisible(e, connus):
+                self.sommaire_illisibles += 1
+                continue
+            # Rubrique du canevas traitée dans le rapport, sous un intitulé un peu différent
+            if any(d.trouvee and any(re.search(m, e) for m in d.rubrique.titres) for d in self.detections.values()):
+                continue
             # Les points de conduite mal lus par l'OCR laissent du « bruit » après le titre : on compare aussi
             # le titre du corps au début de l'entrée du sommaire.
             ok = any(e == t or e in t or (t and t in e and len(t) > 5)
@@ -218,6 +250,9 @@ class AnalyseStructure:
             if not ok:
                 absents.append(e)
         self.sommaire_absents = [originaux.get(e, e) for e in absents]
+        if self.sommaire_illisibles * 2 > len(entrees):
+            self.sommaire_absents = []
+            return "À vérifier", "Sommaire en grande partie illisible sur le document scanné : à vérifier sur l'original."
         if not absents:
             return "Conforme", f"Les {len(entrees)} entrées du sommaire correspondent aux titres du rapport."
         taux = len(absents) / len(entrees)

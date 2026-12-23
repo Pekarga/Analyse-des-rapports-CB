@@ -72,7 +72,8 @@ DEFAUT_RUBRIQUES: list[Rubrique] = [
       titre_requis=False, cas_echeant=True, ligne_forme=26, mots_min=5),
     R("financement", "Mode de financement de l'EPN", 3, "introduction",
       titres=(r"mode de financement", r"\bfinancement\b",),
-      contenu=(r"\bfinance(e|s)? (par|au moyen|grace)", r"\bsubventions? (de l.etat|du budget)",
+      contenu=(r"(?<!des )(?<!et )\bfinance(e|s)? (par|au moyen|grace)",  # pas « ministère des Finances »
+               r"\bsubventions? (de l.etat|du budget)",
                r"\bressources (propres|de l.epn) (proviennent|sont constituees)", r"\bressources? (de l.etablissement|de l.epn) (proviennent|sont|se composent)"),
       titre_requis=False, ligne_forme=27, mots_min=8),
     R("organisation", "Organisation et effectif de l'EPN", 3, "introduction",

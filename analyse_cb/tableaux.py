@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 from .canevas import TABLEAU_PAR_CODE
 from .lecture import Bloc, DocumentRapport
+from .scan import codes_proches
 from .texte import decimales, format_montant, format_taux, lire_nombre, normaliser
 
 
@@ -639,6 +640,10 @@ class ControleTableaux:
             return res
 
         c4, c6 = codes(self.par_code["T4"]), codes(self.par_code["T6"])
+        if self.doc.ocr:  # un code qui n'a pas 11 chiffres a été mal lu : il ne prouve rien
+            lus4, lus6 = list(c4), list(c6)
+            c4 = {c: l for c, l in c4.items() if len(c) == 11 and not any(codes_proches(c, x) for x in lus6 if x != c)}
+            c6 = {c: l for c, l in c6.items() if len(c) == 11 and not any(codes_proches(c, x) for x in lus4 if x != c)}
         if not c4 or not c6:
             return
         seuls4, seuls6 = sorted(set(c4) - set(c6)), sorted(set(c6) - set(c4))

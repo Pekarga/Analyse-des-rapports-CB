@@ -531,14 +531,17 @@ def _ex_calcul(c) -> str:
     """Exemple d'erreur de calcul ; un taux est cité sans valeur (pas de pourcentage dans les appréciations)."""
     colonne = re.search(r"\(colonne ([^)]+)\)", c.message)
     m = re.match(r"^Tableau (\d+)", c.tableau or "")
-    ou = f"Au tableau n°{m.group(1)}" if m else f"Au tableau {c.tableau}"
+    g = re.search(r"\[format du tableau (\d+)\]", c.tableau or "")
+    titre = re.match(r"^« (.+?) »", c.tableau or "")
+    ou = (f"Au tableau n°{m.group(1)}" if m else f"Au tableau « {titre.group(1)} »" if titre
+          else f"Dans un tableau sans titre, au format du tableau n°{g.group(1)}" if g else "Dans un tableau du rapport")
     quoi = (f"le total des {colonne.group(1)}" if colonne and c.ligne.lower().startswith("total") else
             f"la ligne « {c.ligne} »" + (f" ({colonne.group(1)})" if colonne else "") if c.ligne else "un montant")
     unite = lambda v: f"{v} FCFA" if re.search(r"\d{3}$", v or "") else v  # noqa: E731
     base = "la somme des lignes donne" if c.controle.startswith(("Total", "Sous-total")) else "le recalcul donne"
     if _est_taux(c):
         return f"{ou}, par exemple, le taux {_de_article(quoi)} est mal calculé."
-    return f"{ou}, par exemple, {quoi} est arrêté à {unite(c.constate)}, alors que {base} {unite(c.attendu)}."
+    return f"{ou}, par exemple, {quoi} est {'arrêtée' if quoi.startswith('la ') else 'arrêté'} à {unite(c.constate)}, alors que {base} {unite(c.attendu)}."
 
 
 def _nb_calcul(res) -> int:
@@ -550,15 +553,26 @@ def _nb_incoherences(res) -> int:
     return len([c for c in res.constats if c.nature == "coherence" and c.gravite != "Information"])
 
 
+def _note_scan(res) -> str:
+    """Montants écartés parce que mal lus sur le scan : signalés, sans être reprochés au CB."""
+    n = len({(c.tableau, c.ligne) for c in res.constats if c.nature == "lecture"})
+    if not n:
+        return ""
+    return (f"Le document étant scanné, {nombre(n)} {_accord(n, 'montant manifestement mal lu a été écarté', 'montants manifestement mal lus ont été écartés')} "
+            "des contrôles ; il convient de les vérifier sur l'original.")
+
+
 def appreciation_fond(res) -> str:
-    cs = res.constats
+    cs = [c for c in res.constats if c.gravite != "Information"]
     majeures = [c for c in cs if c.gravite == "Majeure"]
     paragraphes = []
     p = (f"Sur le fond, le niveau de fiabilité et de cohérence est {_mention(res, res.score_fond, masculin=True)}."
          if res.score_fond is not None
          else "Sur le fond, aucun point n'a pu être vérifié de manière automatique.")
-    p += (f" Les contrôles ont relevé {nombre(len(cs), True)} anomalies, dont {nombre(len(majeures), True)} majeures, "
-          "détaillées à l'onglet « Contrôles automatiques »." if cs else " Les contrôles n'ont relevé aucune anomalie.")
+    dont = ("" if not majeures else ", toutes majeures" if len(majeures) == len(cs) > 1 else
+            f", dont {nombre(len(majeures), True)} {_accord(len(majeures), 'majeure', 'majeures')}" if len(cs) > 1 else " majeure")
+    p += (f" Les contrôles ont relevé {nombre(len(cs), True)} {_accord(len(cs), 'anomalie', 'anomalies')}{dont}, "
+          f"{_accord(len(cs), 'détaillée', 'détaillées')} à l'onglet « Contrôles automatiques »." if cs else " Les contrôles n'ont relevé aucune anomalie.")
     paragraphes.append(p)
 
     # Observations relatives au fond, à la manière des fiches analytiques de la DCB
@@ -587,7 +601,7 @@ def appreciation_fond(res) -> str:
         exemple = max(principaux, key=lambda c: (not _est_taux(c),
                                                  bool(re.search(r"colonne (réalisation|prises en charge|recouvrement)", c.message)),
                                                  _ecart_num(c)))
-        p = (f"Les tableaux comportent {nombre(len(calc), True)} erreurs de calcul ({', '.join(types)}). {_ex_calcul(exemple)}")
+        p = (f"Les tableaux comportent {nombre(len(calc), True)} {_accord(len(calc), 'erreur', 'erreurs')} de calcul ({', '.join(types)}). {_ex_calcul(exemple)}")
         signes = any(c.controle.startswith("Signe") for c in res.tableaux.constats)
         bases = any(c.controle.startswith("Base de calcul") for c in res.tableaux.constats)
         if signes or bases:
@@ -596,7 +610,8 @@ def appreciation_fond(res) -> str:
                 "certains taux sont calculés sur une autre base que celle du canevas" if bases else "") if x).capitalize() + "."
         paragraphes.append(p)
     elif res.tableaux.par_code:
-        paragraphes.append("Les calculs des tableaux sont exacts.")
+        paragraphes.append("Les calculs des tableaux sont exacts"
+                           + (", hormis les montants mal lus sur le scan." if _note_scan(res) else "."))
 
     controles = {c.controle for c in cs}
     coh1, coh2 = [], []
@@ -674,6 +689,8 @@ def appreciation_fond(res) -> str:
                   f"la situation étant arrêtée après la fin de la période.")
         paragraphes.append(p)
 
+    if _note_scan(res):
+        paragraphes.append(_note_scan(res))
     if len(paragraphes) > debut_donnees and constats:  # intitulé des constats sur les données
         paragraphes.insert(debut_donnees, "Fiabilité et cohérence des données :")
     return "\n".join(paragraphes)
@@ -757,7 +774,7 @@ def appreciation_generale(res) -> str:
         if complets or partiels:
             quoi = enumerer(([f"toutes ses données de {' et de '.join(complets)}"] if complets else [])
                             + ([f"une partie de ses données de {' et de '.join(partiels)}"] if partiels else []))
-            forts.append(f"{quoi} {'concordent' if complets and not partiels else 'concorde'} avec la situation d'exécution"
+            forts.append(f"{quoi} {'concordent' if complets else 'concorde'} avec la situation d'exécution"
                          .replace("toutes ses", "dont toutes les", 0))
     if res.tableaux.par_code and not _nb_calcul(res):
         forts.append("ne comporte pas d'erreur de calcul")
@@ -786,8 +803,8 @@ def appreciation_generale(res) -> str:
     n_calc, n_coh = _nb_calcul(res), _nb_incoherences(res)
     if n_calc or n_coh:
         faibles.append(", et ".join(x for x in (
-            f"les tableaux comportent {nombre(n_calc, True)} erreurs de calcul" if n_calc else "",
-            f"{nombre(n_coh, True)} incohérences affectent les données" if n_coh else "") if x))
+            f"les tableaux comportent {nombre(n_calc, True)} {_accord(n_calc, 'erreur', 'erreurs')} de calcul" if n_calc else "",
+            f"{nombre(n_coh, True)} {_accord(n_coh, 'incohérence affecte', 'incohérences affectent')} les données" if n_coh else "") if x))
     if res.confrontation:
         ec = [p for p in res.confrontation.points if p.statut == D_ECART]
         ref = next((p for p in ec if p.theme.startswith("Référence du texte")), None)

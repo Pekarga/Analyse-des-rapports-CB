@@ -181,7 +181,7 @@ def _biens(res) -> tuple[list[tuple[int, str]], str]:
     """Biens énumérés dans la situation du patrimoine (« 1 TOYOTA HILUX », « - 2 véhicules … »)."""
     s = res.structure
     d = s.detections.get("patrimoine")
-    if not d or d.mode != "titre":
+    if not d or d.mode not in ("titre", "tableau"):
         return [], ""
     biens, libelle, precedent = [], "", ""
     for b in res.doc.blocs[d.debut + 1:d.fin]:

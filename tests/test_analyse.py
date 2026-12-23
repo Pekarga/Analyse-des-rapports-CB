@@ -1,3 +1,4 @@
+import re
 import shutil
 import subprocess
 import sys
@@ -1483,3 +1484,98 @@ def test_gouvernance_patrimoine_controle_difficultes(tmp_path, monkeypatch):
     assert "comptabilité des matières n'est pas traitée" in ins and "Le contrôle de gestion n'est pas traité" in ins
     assert "Aucune difficulté liée à l'exécution du budget ni au contrôle de l'exécution du budget n'est formulée" in ins
     assert "Aucune suggestion n'est formulée" in ins
+
+
+# ------------------------------------------------------------------ justesse de l'analyse (scans, tableaux sans texte)
+def test_scan_montants_mal_lus():
+    from analyse_cb.scan import lecture_aberrante, nuancer, un_chiffre_pres
+    from analyse_cb.tableaux import Constat
+    assert lecture_aberrante("1", "216 662 902") and lecture_aberrante("0", "1 240 000 000")
+    assert not lecture_aberrante("150 000 000", "216 662 902")
+    assert not lecture_aberrante("173 500 000", "27,30 %")
+    assert un_chiffre_pres("90 000 000", "50 000 000") and un_chiffre_pres("12 345 678", "1 234 678")
+    assert not un_chiffre_pres("190 000 000", "230 000 000") and not un_chiffre_pres("67,00 %", "60,00 %")
+
+    def c(constate, attendu, tableau="T"):
+        return Constat("exec_depenses", "Total", "m", "Majeure", "fiabilite", tableau, "Total", attendu, constate)
+    cs = [c("1", "216 662 902"), c("80 000 000", "30 000 000"), c("190 000 000", "240 000 000"),
+          c("190 000 000", "240 000 000", "autre"), c("150 000 000", "216 662 902")]
+    nuancer(cs)
+    assert [(x.nature, x.gravite) for x in cs] == [
+        ("lecture", "Information"), ("fiabilite", "Mineure"), ("fiabilite", "Mineure"),
+        ("fiabilite", "Majeure"), ("fiabilite", "Majeure")]
+
+
+def test_scan_confusion_5_9_et_codes():
+    from analyse_cb.scan import codes_proches, nuancer
+    from analyse_cb.tableaux import Constat
+
+    def c(constate, attendu, ligne):
+        return Constat("pres_ressources", "Total", "m", "Majeure", "fiabilite", "T3", ligne, attendu, constate)
+    # Ligne et total désignent la même confusion 5/9 : lecture en cause
+    cs = [c("90 000 000", "50 000 000", "Loyers"), c("190 000 000", "230 000 000", "Sous total")]
+    nuancer(cs)
+    assert {x.nature for x in cs} == {"lecture"}
+    # Un sous-total réellement faux (1 au lieu de 0) reste une anomalie
+    cs = [c("1 150 000 000", "1 050 000 000", "Sous total"), c("1 150 000 000", "1 050 000 000", "Total")]
+    nuancer(cs)
+    assert {x.nature for x in cs} == {"fiabilite"}
+    assert codes_proches("900473000013", "90047300013") and not codes_proches("90047390002", "78042100773")
+
+
+def test_sommaire_illisible_non_cite():
+    from analyse_cb.scan import illisible, vocabulaire
+    connus = vocabulaire("Analyse des ratios de gestion et situation du patrimoine de l'établissement")
+    assert illisible("Puf PRENONS. 10 rs vomismanensennaten 288 KES fanevoer meummse rome", connus)
+    assert not illisible("Analyse des Ratios de Gestion", connus)
+
+
+def test_rubrique_traitee_par_tableau(rapports, tmp_path):
+    """Un tableau du canevas sans titre ni commentaire : la rubrique n'est pas déclarée absente."""
+    from docx import Document
+    doc = Document(str(rapports["conforme"]))
+    corps = doc.element.body
+    paragraphes = [p for p in doc.paragraphs]
+    debut = next(i for i, p in enumerate(paragraphes) if re.search(r"ex[ée]cution du budget en recettes", p.text, re.I)
+                 and p.style.name.lower().startswith(("heading", "titre")))
+    fin = next(i for i in range(debut + 1, len(paragraphes))
+               if paragraphes[i].style.name.lower().startswith(("heading", "titre")))
+    for p in paragraphes[debut:fin]:
+        if not p.text.lower().startswith("tableau"):
+            corps.remove(p._p)
+    sortie = tmp_path / "sans_titre.docx"
+    doc.save(str(sortie))
+    res = analyser(sortie, InfosRapport(date_reception=date(2099, 7, 10)))
+    assert res.structure["exec_recettes"].mode == "tableau"
+    ligne = next(l for l in res.forme if l.code == "exec_recettes")
+    assert ligne.statut == "Conforme" and "n°5" in ligne.redige
+    assert fond(res, "exec_recettes").fiabilite == "Fiable"
+
+
+@pytest.mark.skipif(not _ocr_ok(), reason="Tesseract absent")
+def test_ocr_montant_sur_deux_lignes():
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+    from analyse_cb.ocr import _lignes_cellule, _lire_chiffres
+    image = Image.new("L", (260, 110), 255)
+    d = ImageDraw.Draw(image)
+    police = ImageFont.load_default(size=40)
+    d.text((10, 5), "1 240 000", font=police, fill=0)
+    d.text((130, 58), "000", font=police, fill=0)
+    zone = np.array(image)
+    assert len(_lignes_cellule(zone)) == 2
+    assert re.sub(r"\D", "", _lire_chiffres(zone)) == "1240000000"
+
+
+@pytest.mark.skipif(not shutil.which("soffice") or not _ocr_ok(), reason="LibreOffice ou Tesseract absent")
+def test_rapport_conforme_scanne_sans_fausse_anomalie(rapports, tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYSE_CB_CACHE", str(tmp_path / "cache"))
+    subprocess.run(["soffice", "--headless", f"-env:UserInstallation=file://{tmp_path}/lo", "--convert-to", "pdf",
+                    "--outdir", str(tmp_path), str(rapports["conforme"])], check=True, capture_output=True, timeout=180)
+    res = analyser(_scanner(tmp_path / "rapport_exemple_conforme.pdf", tmp_path / "scan.pdf"),
+                   InfosRapport(date_reception=date(2099, 7, 10)))
+    assert res.nb_anomalies_majeures == 0, [c.message for c in res.constats if c.gravite == "Majeure"]
+    from analyse_cb.excel import suite_a_donner
+    assert "retourné" not in suite_a_donner(res)
+    # La signature d'un scan se contrôle sur l'original : elle n'est pas reprochée au CB
+    assert statut(res, "signature") == "À vérifier" and "dater et signer" not in suite_a_donner(res)

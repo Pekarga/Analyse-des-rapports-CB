@@ -221,6 +221,8 @@ def commentaire_forme(l, res) -> str:
             return "Le plan annoncé correspond aux titres du rapport."
         if "Aucune table des matières" in l.precision:
             return "Le rapport n'a ni sommaire ni plan annoncé."
+        if "illisible" in l.precision:
+            return "Le sommaire est en grande partie illisible sur le document scanné : à vérifier sur l'original."
         nets = [re.sub(r"^\s*[IVXLC\d]+(?:\.\d+)*\s*[-–.)]\s*", "", e).strip() for e in s.sommaire_absents]
         nets = [f"« {majuscule(e.capitalize() if e.isupper() else e)} »" for e in nets if e]
         sujet = compte(len(nets), "intitulé du plan annoncé n'a", "intitulés du plan annoncé n'ont")
@@ -262,6 +264,11 @@ def commentaire_forme(l, res) -> str:
         t = "Absente du rapport."
     elif det.mode == "titre":
         t = f"Présente sous le titre « {_titre(det)} »."
+    elif det.mode == "tableau":
+        num = [f"n°{n}" for n in det.tableaux]
+        par = f"{pluriel(len(num), 'le tableau', 'les tableaux')} {enumerer(num)}" if num else "un tableau"
+        t = (f"Présente sous le titre « {_titre(det)} », traitée par {par} sans commentaire." if det.titre
+             else f"Traitée par {par}, sans titre propre.")
     elif det.mode == "texte" and getattr(det, "via_parent", ""):
         t = f"Traitée sous le titre de la partie « {_sans_numero(det.via_parent).strip(' :-–').replace('’', chr(39))} »."
     elif det.mode == "texte":
@@ -304,10 +311,15 @@ def _extrait(det, n: int = 170) -> str:
     texte = re.sub(r"\s+", " ", det.texte or "").strip().replace("’", "'")
     if not texte:
         return ""
-    phrases = re.split(r"(?<=[.!?])\s+", texte)
-    ex = phrases[0]
-    if len(ex) < 60 and len(phrases) > 1:
-        ex = f"{ex} {phrases[1]}"
+    # Première phrase qui dit quelque chose : ni bribe (« OF »), ni annonce de liste (« … les suivantes : »)
+    phrases = [re.sub(r"^[\s.;\-–•]+", "", p) for p in re.split(r"(?<=[.!?])\s+", texte)]
+    k = next((i for i, p in enumerate(phrases) if not p.endswith(":")
+              and (len(re.findall(r"[^\W\d_]{2,}", p)) >= 6 or re.search(r"\d[\d .]{4,}\d", p))), None)
+    if k is None:
+        return ""
+    ex = phrases[k]
+    if len(ex) < 60 and k + 1 < len(phrases):
+        ex = f"{ex} {phrases[k + 1]}"
     return _court(ex, n)
 
 
@@ -435,7 +447,9 @@ def commentaire_fond(l, res) -> str:
         ex = _extrait(det)
         if ex:
             morceaux.append(f"Le CB y indique : « {ex} »")
-    if det and det.trouvee and rub and det.nb_mots < rub.mots_min:
+    if det and det.mode == "tableau" and det.titre:
+        morceaux.append("Les données sont présentées en tableau, sans commentaire du CB.")
+    elif det and det.trouvee and det.mode != "tableau" and rub and det.nb_mots < rub.mots_min:
         morceaux.append("Point insuffisamment développé : à approfondir.")
     return " ".join(phrase(m) for m in morceaux if m)
 

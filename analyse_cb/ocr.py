@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 
 RESOLUTION = 300
-VERSION_CACHE = 9
+VERSION_CACHE = 10
 
 
 class OCRIndisponible(RuntimeError):
@@ -277,12 +277,58 @@ def _tableau_du_canevas(cellules: list[list[str]]) -> bool:
     return bool(_MOTS_CANEVAS.search(entete)) and len(cellules) <= 60
 
 
-def _relire_chiffres(image, ys, xs, cellules) -> None:
-    """Deuxième lecture des cellules chiffrées (ou vides mais encrées) en mode « chiffres uniquement »."""
+HAUTEUR_CHIFFRES = 21  # pixels : taille à laquelle Tesseract confond le moins les chiffres (5 et 9 notamment)
+
+
+def _lignes_cellule(zone) -> list[tuple[int, int]]:
+    """Lignes de texte d'une cellule (un grand montant passe souvent à la ligne dans une colonne étroite)."""
+    encre = [bool(x) for x in (zone < 128).any(axis=1)] + [False]
+    lignes, debut = [], None
+    for y, noir in enumerate(encre):
+        if noir and debut is None:
+            debut = y
+        elif not noir and debut is not None:
+            if y - debut >= 8:
+                lignes.append((debut, y))
+            debut = None
+    return lignes
+
+
+def _lire_chiffres(zone) -> str:
+    """Lecture d'une cellule chiffrée. Le 5 étant parfois lu 9, un montant qui contient un 9 est relu à deux autres
+    tailles, qui l'emportent si elles s'accordent."""
+    lu = _lire_a_hauteur(zone, HAUTEUR_CHIFFRES)
+    if "9" in lu:
+        autres = {re.sub(r"\s", "", _lire_a_hauteur(zone, h)) for h in (18, 24)}
+        if len(autres) == 1 and any(autres):
+            return autres.pop()
+    return lu
+
+
+def _lire_a_hauteur(zone, hauteur: int) -> str:
+    """Lecture ligne par ligne, chiffres ramenés à une hauteur constante."""
+    import cv2
     import numpy as np
     import pytesseract
 
     config = "--psm 7 --oem 1 -c tessedit_char_whitelist=0123456789,.%-"
+    lignes = _lignes_cellule(zone)
+    echelle = 1.0
+    if lignes:
+        echelle = min(1.0, max(0.4, hauteur / float(np.median([b - a for a, b in lignes]))))
+    lus = []
+    for a, b in (lignes if len(lignes) > 1 else [(0, zone.shape[0])]):
+        bande = np.pad(zone[max(0, a - 3):b + 3], 12, constant_values=255)
+        if echelle != 1.0:
+            bande = cv2.resize(bande, None, fx=echelle, fy=echelle, interpolation=cv2.INTER_CUBIC)
+        lus.append(pytesseract.image_to_string(bande, lang="fra", config=config).strip())
+    return " ".join(x for x in lus if x)
+
+
+def _relire_chiffres(image, ys, xs, cellules) -> None:
+    """Deuxième lecture des cellules chiffrées (ou vides mais encrées) en mode « chiffres uniquement »."""
+    import numpy as np
+
     for r in range(len(ys) - 1):
         for c in range(1, len(xs) - 1):
             texte = cellules[r][c]
@@ -295,9 +341,8 @@ def _relire_chiffres(image, ys, xs, cellules) -> None:
             zone = image[y0:y1, x0:x1]
             if np.count_nonzero(zone < 128) < 15:
                 continue  # cellule réellement vide
-            zone = np.pad(zone, 12, constant_values=255)
             try:
-                lu = pytesseract.image_to_string(zone, lang="fra", config=config).strip()
+                lu = _lire_chiffres(zone)
             except Exception:
                 continue
             lu = re.sub(r"\s+", " ", lu)

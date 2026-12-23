@@ -16,6 +16,7 @@ from .controles import (ControlesTransverses, Element, Periode, controle_signatu
 from .decret import ConfrontationDecret, Decret, choisir_decret, lire_decret
 from .decret import ECART as D_ECART
 from .lecture import DocumentRapport, lire_rapport
+from .scan import nuancer
 from .situation import Rapprochement, SituationExecution, SourceSituation, charger_source, situation_pour
 from .structure import AnalyseStructure
 from .tableaux import Constat, ControleTableaux
@@ -262,7 +263,9 @@ def analyser(chemin: str | Path, infos: InfosRapport | None = None, parametres: 
     if liste_decrets and not decret:
         doc.avertissements.append("Aucun des décrets fournis ne correspond à cet EPN (dénomination/sigle).")
 
+    structure.completer_par_tableaux(tableaux.par_code)
     if doc.ocr:
+        nuancer(tableaux.constats + transverses.constats + (rapprochement.constats if rapprochement else []))
         for c in tableaux.constats + transverses.constats + (confrontation.constats if confrontation else []):
             if c.nature in ("fiabilite", "coherence") and "[OCR]" not in c.message:
                 c.message += NOTE_OCR
@@ -340,6 +343,9 @@ def _evaluer_forme(res: ResultatAnalyse) -> None:
             statut = CONFORME if not rub.titre_requis else A_VERIFIER
             precision = ("Élément traité dans le texte" + ("" if not rub.titre_requis else " sans titre dédié")
                          + f" : « {det.extrait[:120]} »")
+        elif det.mode == "tableau":
+            statut = CONFORME
+            precision = "Traitée au moyen d'un tableau, sans commentaire."
         elif rub.cas_echeant:
             statut, precision = A_VERIFIER, "Non mentionné : à renseigner le cas échéant (vérifier si l'EPN est concerné)."
         else:
@@ -497,7 +503,7 @@ def _evaluer_fond(res: ResultatAnalyse) -> None:
                     com += " Cohérence : " + " | ".join(_court(c) for c in cs_c[:3])
                 else:
                     com += " Concordance avec les autres tableaux et le texte vérifiée."
-            if det.nb_mots < rub.mots_min:
+            if det.nb_mots < rub.mots_min and det.mode != "tableau":
                 com += f" Commentaire du CB très succinct ({det.nb_mots} mots)."
         elif rub.code == "resultat_budgetaire":
             r = tr.resultat
@@ -527,7 +533,7 @@ def _evaluer_fond(res: ResultatAnalyse) -> None:
                 fiab = FIABLE if ok else NON_FIABLE
                 com = ("Texte de création conforme au référentiel des EPN." if ok else
                        "Texte de création non conforme au référentiel des EPN.") + extrait
-        elif det.nb_mots < rub.mots_min:
+        elif det.nb_mots < rub.mots_min and det.mode != "tableau":
             com = f"Rubrique présente mais très peu développée ({det.nb_mots} mots).{extrait}"
         if rub.code not in regles_tableaux and rub.code not in ("resultat_budgetaire", "ratios"):
             propres = [c for c in res.constats if c.rubrique == rub.code and c.gravite != "Information"
@@ -600,11 +606,15 @@ def _valider(res: ResultatAnalyse) -> None:
     for l in res.forme:
         if l.statut != A_VERIFIER:
             continue
+        # Scan : la signature et un sommaire illisible se contrôlent sur l'original, pas par défaut contre le CB
+        if res.doc.ocr and (l.code == "signature" or (l.code == "sommaire" and "illisible" in l.precision)):
+            continue
         rub = PAR_CODE.get(l.code)
         if rub and rub.cas_echeant and not s[rub.code].trouvee:
             l.statut = NON_APPLICABLE
             l.precision = "Non mentionné ; l'établissement n'est pas réputé concerné."
-        elif rub and rub.niveau == 1 and s[rub.code].trouvee and s[rub.code].nb_mots > 0:
+        elif rub and rub.niveau == 1 and s[rub.code].trouvee \
+                and (s[rub.code].nb_mots > 0 or s[rub.code].mode == "tableau"):
             l.statut = CONFORME  # partie présente ; les sous-rubriques manquantes sont notées sur leurs propres lignes
         elif rub and rub.annuel_seulement and not res.periode.annuel:
             l.statut = NON_APPLICABLE
@@ -615,7 +625,7 @@ def _valider(res: ResultatAnalyse) -> None:
             continue
         rub = PAR_CODE.get(l.code)
         det = s.detections.get(l.code)
-        renseignee = bool(det and det.trouvee and det.nb_mots > 0)
+        renseignee = bool(det and det.trouvee and (det.nb_mots > 0 or det.mode == "tableau"))
         if rub and not renseignee and (rub.cas_echeant or (rub.annuel_seulement and not res.periode.annuel)):
             l.fiabilite = l.coherence = SANS_OBJET
             l.commentaire = "Rubrique sans objet pour cet établissement ou pour cette période."

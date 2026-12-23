@@ -499,7 +499,8 @@ def ajouter_onglets_detail(wb: Workbook, res: ResultatAnalyse) -> None:
     ordre = {"Majeure": 0, "Mineure": 1, "Information": 2}
     constats = sorted(res.constats, key=lambda c: (ordre.get(c.gravite, 3), c.nature))
     for i, c in enumerate(constats, start=2):
-        _ligne(ws, i, [c.gravite, {"fiabilite": "Fiabilité", "coherence": "Cohérence"}.get(c.nature, c.nature),
+        _ligne(ws, i, [c.gravite, {"fiabilite": "Fiabilité", "coherence": "Cohérence",
+                                       "lecture": "Lecture du scan"}.get(c.nature, c.nature),
                        PC[c.rubrique].libelle if c.rubrique in PC else c.rubrique, phrase_constat(c, systeme),
                        c.constate, c.attendu, c.controle, c.message])
         ws.cell(i, 1).fill = PatternFill("solid", fgColor=_couleur(c.gravite) or "FFFFFF")

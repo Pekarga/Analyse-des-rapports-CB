@@ -622,13 +622,15 @@ class Element:
 
 
 def _items(doc: DocumentRapport, det: Detection, exclure: set[int]) -> list[tuple[str, int | None]]:
-    if not det.trouvee or det.mode != "titre":
+    if not det.trouvee or det.mode not in ("titre", "tableau") or not det.titre:
         return []
     items = []
     for b in doc.blocs[det.debut + 1:det.fin]:
         if b.index in exclure or b.type != "p" or b.sommaire:
             continue
         t = b.texte.strip()
+        if doc.ocr:  # puce lue « ° _- », « e _- », « + _- »
+            t = re.sub(r"^(?:[°º+*«»_.•-]|[eo](?=\s*[_-]))[\s_°+*•-]*(?=[A-ZÀ-Ý])", "", t)
         while RE_PUCE.match(t):
             t = RE_PUCE.sub("", t, count=1).strip()
         if len(t) < 12 or (b.candidat_titre and len(t) < 60 and not t.endswith((".", ";"))):
@@ -647,7 +649,7 @@ RE_DIFFICULTE = re.compile(r"difficult|probleme|contrainte|insuffisan|retard|man
 
 def extraire_difficultes_suggestions(doc: DocumentRapport, s: AnalyseStructure) -> dict[str, list[Element]]:
     res: dict[str, list[Element]] = {"difficultes": [], "suggestions": []}
-    titres = {d.debut for d in s.detections.values() if d.mode == "titre"}
+    titres = {d.debut for d in s.detections.values() if d.mode == "titre" or (d.mode == "tableau" and d.titre)}
     for code in ("difficultes", "suggestions"):
         det = s[code]
         propre = det.trouvee and not det.via_parent  # sous-partie avec son propre titre
