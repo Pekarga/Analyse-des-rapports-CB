@@ -380,7 +380,11 @@ class Application:
             except Exception as exc:
                 traceback.print_exc()
                 JOURNAL.exception("Analyse de %s", fichier["nom"])
-                t["rapports"][k].update(etat="erreur", erreur=str(exc))
+                # Erreur prévue (message rédigé) ou défaut de l'application : dans ce cas, aucun fichier n'est produit
+                prevue = isinstance(exc, (ValueError, RuntimeError)) and " " in str(exc)
+                t["rapports"][k].update(etat="erreur", erreur=str(exc) if prevue else (
+                    f"L'analyse a échoué : aucun nouveau fichier n'a été produit (les fichiers existants sont ceux d'une "
+                    f"analyse antérieure). Détail à signaler : {type(exc).__name__} {exc}, version {__version__}."))
         lecture.RAPPEL_PROGRESSION = None
         if len(resultats) > 1:
             try:

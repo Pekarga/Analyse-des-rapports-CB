@@ -1631,3 +1631,71 @@ def test_sommaire_illisible_du_caci(rapports, tmp_path, monkeypatch, ocr):
     from analyse_cb import __version__
     sortie = Document(rediger_word(res, tmp_path / "a.docx"))
     assert any(f"(version {__version__})" in p.text for p in sortie.paragraphs)
+
+
+def _depouiller(source, sortie, garder_titres: bool) -> Path:
+    """Rapport réduit à ses tableaux : sans aucun commentaire, avec ou sans les titres des sous-parties."""
+    from docx import Document
+    doc = Document(str(source))
+    for p in list(doc.paragraphs)[12:]:
+        style = p.style.name.lower()
+        titre = style.startswith(("heading", "titre"))
+        if p.text.lower().startswith("tableau") or titre and (garder_titres or style.endswith("1")):
+            continue
+        p._p.getparent().remove(p._p)
+    doc.save(str(sortie))
+    return sortie
+
+
+def _chaine_complete(chemin, references, tmp_path) -> dict:
+    """Analyse comme depuis l'application : Excel, Word, historique, fiche et tableau de bord."""
+    from analyse_cb.serveur import Serveur
+    srv = Serveur().demarrer()
+    try:
+        app = srv.app
+        app.fichiers["r"] = {"chemin": Path(chemin), "nom": Path(chemin).name}
+        app.fichiers["s"] = {"chemin": Path(references["situation"]), "nom": "situation.xlsx"}
+        app.travail = {"en_cours": True, "progres": 0, "message": "", "resultats": [], "erreur": "", "erreur_tdb": "",
+                       "tableau_de_bord": None, "rapports": [{"etat": "attente", "erreur": ""}]}
+        app._executer([{"id": "r", "reception": "", "periode": ""}], {"situations": ["s"]}, tmp_path / "sortie")
+        return app.travail
+    finally:
+        srv.arreter()
+
+
+@pytest.mark.parametrize("cas", ["conforme", "anomalies"])
+@pytest.mark.parametrize("garder_titres", [True, False])
+def test_rapport_en_tableaux_chaine_complete(rapports, references, tmp_path, monkeypatch, cas, garder_titres):
+    _profil_temporaire(monkeypatch, tmp_path)
+    t = _chaine_complete(_depouiller(rapports[cas], tmp_path / "CACI.docx", garder_titres), references, tmp_path)
+    assert t["rapports"][0]["etat"] == "ok", t["rapports"][0]
+    r = t["resultats"][0]
+    feuille = openpyxl.load_workbook(r["excel"])["Contrôle structure"]
+    if not garder_titres:  # sans titre, la rubrique est reconnue par son tableau
+        assert "Tableau" in {c.value for c in feuille["E"]}
+    assert Path(r["word"]).exists()
+
+
+@pytest.mark.skipif(not shutil.which("soffice") or not _ocr_ok(), reason="LibreOffice ou Tesseract absent")
+def test_rapport_scanne_chaine_complete(rapports, references, tmp_path, monkeypatch):
+    """Scan d'un rapport réduit à ses tableaux, avec la situation d'exécution (cas du CACI)."""
+    _profil_temporaire(monkeypatch, tmp_path)
+    monkeypatch.setenv("ANALYSE_CB_CACHE", str(tmp_path / "cache"))
+    _depouiller(rapports["anomalies"], tmp_path / "CACI.docx", False)
+    subprocess.run(["soffice", "--headless", f"-env:UserInstallation=file://{tmp_path}/lo", "--convert-to", "pdf",
+                    "--outdir", str(tmp_path), str(tmp_path / "CACI.docx")], check=True, capture_output=True, timeout=180)
+    t = _chaine_complete(_scanner(tmp_path / "CACI.pdf", tmp_path / "CACI_scan.pdf"), references, tmp_path)
+    assert t["rapports"][0]["etat"] == "ok", t["rapports"][0]
+    r = t["resultats"][0]
+    assert "Tableau" in {c.value for c in openpyxl.load_workbook(r["excel"])["Contrôle structure"]["E"]}
+
+
+def test_echec_analyse_explique(rapports, references, tmp_path, monkeypatch):
+    _profil_temporaire(monkeypatch, tmp_path)
+    import analyse_cb.excel as excel
+
+    def echec(*a, **k):
+        raise KeyError("tableau")
+    monkeypatch.setattr(excel, "remplir_modele", echec)
+    r = _chaine_complete(rapports["conforme"], references, tmp_path)["rapports"][0]
+    assert r["etat"] == "erreur" and "aucun nouveau fichier" in r["erreur"] and "KeyError" in r["erreur"]

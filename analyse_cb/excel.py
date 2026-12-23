@@ -487,7 +487,7 @@ def ajouter_onglets_detail(wb: Workbook, res: ResultatAnalyse) -> None:
         rub = PAR_CODE.get(l.code)
         det = res.structure.detections.get(l.code)
         _ligne(ws, i, [l.libelle, rub.niveau if rub else "", "Non" if l.hors_grille else "Oui", l.statut,
-                       {"titre": "Titre", "texte": "Texte", None: "—"}[det.mode] if det else "",
+                       {"titre": "Titre", "texte": "Texte", "tableau": "Tableau"}.get(det.mode, "—") if det else "",
                        det.nb_mots if det else "", l.redige or l.precision])
         ws.cell(i, 4).fill = PatternFill("solid", fgColor=_couleur(l.statut) or "FFFFFF")
 
